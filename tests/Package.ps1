@@ -6,6 +6,8 @@ $path = Join-Path $root 'artifacts/CameraController-win-x64.zip'
 $expected = @{
     'CameraController.Server.exe' = 'artifacts/server-publish/CameraController.Server.exe'
     'CameraController.Pair.exe' = 'artifacts/pair-publish/CameraController.Pair.exe'
+    'CameraController.Updater.exe' = 'artifacts/updater-publish/CameraController.Updater.exe'
+    'Configure-Updates.ps1' = 'scripts/controller/Configure-Updates.ps1'
     'CONTROLLER.md' = 'CONTROLLER.md'
     'WebRTC-NOTICES.txt' = 'WebRTC-NOTICES.txt'
 }

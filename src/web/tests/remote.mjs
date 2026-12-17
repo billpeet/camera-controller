@@ -49,6 +49,7 @@ async function pair(page, remember) {
   const cookie=(await page.context().cookies()).find(c=>c.name==='CameraSimulation');
   assert(cookie?.httpOnly);
   assert.equal(cookie.expires > 0,remember);
+  assert.equal((await page.request.post(host+'/internal/update/prepare',{headers:{Origin:host}})).status(),401);
   assert.equal((await page.request.post(host+'/api/pair',{data:{code,remember},headers:{Origin:host}})).status(),404);
 }
 

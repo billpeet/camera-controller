@@ -99,6 +99,9 @@ try {
   }, 10000);
   const health = await request('/health');
   assert.equal(health.simulation, true);
+  assert.equal(health.updateReady, false);
+  await request('/internal/update/prepare', {}, 401, {});
+  await request('/internal/update/prepare', {}, 409);
   if (process.argv[2]) assert.equal(health.version, process.argv[2]);
   await request('/health', undefined, 401, {});
   await request('/api/pairing-code', {}, 404);

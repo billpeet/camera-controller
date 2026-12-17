@@ -40,7 +40,7 @@ the same build on `master`. Use one method per release.
 
 Each component must be a decimal integer from 0 through 65534 with no
 leading zeroes. Prerelease suffixes and build metadata are rejected.
-Both applications and the authenticated health endpoint report the
+All three executables and the authenticated health endpoint report the
 requested version. Development packages report `0.0.0-dev`.
 
 After the Windows suite passes, a separate job downloads the tested ZIP,
@@ -50,7 +50,9 @@ a higher version than all published stable releases. GitHub creates the
 tag on publication if needed. The job downloads and verifies the draft
 assets before marking the release latest. Inspect failed runs for an
 unpublished draft before retrying. Never replace a published version.
-This workflow performs no installation.
+Versioned builds test service installation, scheduled task registration and
+offline recovery on a disposable Windows runner. After publication, enrolled
+PCs can install the signed version automatically when idle.
 
 ## Signing key administration
 

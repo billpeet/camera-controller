@@ -65,7 +65,12 @@ static class Api
 
         var version = typeof(Api).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+')[0];
-        app.MapGet("/health", () => Results.Ok(new { running = true, version, simulation, connected = worker.State.Connected }));
+        app.MapGet("/health", () => Results.Ok(new
+        {
+            running = true, version, simulation, connected = worker.State.Connected, updateReady = worker.ReadyForUpdate()
+        }));
+        app.MapPost("/internal/update/prepare", () =>
+            worker.ReadyForUpdate(reserve: true) ? Results.NoContent() : Results.Conflict());
         var api = app.MapGroup("/api/camera");
         api.MapGet("", () => worker.State);
         api.MapGet("/preview", async (HttpContext context) =>

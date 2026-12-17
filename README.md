@@ -17,6 +17,13 @@ See the [controller guide](CONTROLLER.md) for optional Tailscale access,
 camera sharing and API examples. Review the [WebRTC dependency notices](WebRTC-NOTICES.txt)
 for redistribution and use restrictions.
 
+## Automatic updates
+
+Starting with v1.1.0, administrators can [enable unattended updates](CONTROLLER.md#automatic-updates)
+from a verified release. The PC checks GitHub at startup and every 15 minutes.
+Updates wait for five minutes of camera standby and a closed pairing app.
+The updater verifies the signed package and rolls back if startup checks fail.
+
 ## Development
 
 [Windows CI](https://github.com/billpeet/camera-controller/actions/workflows/ci.yml)

@@ -62,7 +62,7 @@ using (var approvals = new ApprovalPipe(pairing, NullLogger<ApprovalPipe>.Instan
 }
 
 var driver = new UnreliableDriver();
-using var worker = new CameraWorker(driver, null, NullLogger<CameraWorker>.Instance);
+using var worker = new CameraWorker(driver, null, NullLogger<CameraWorker>.Instance, clock);
 await worker.StartAsync(default);
 async Task Send(Command c)
 {
@@ -70,6 +70,18 @@ async Task Send(Command c)
     if (result.Status != 200) throw new Exception(result.Message);
 }
 await Wait(() => worker.State.Connected, "Discovery");
+clock.Advance(299);
+if (worker.ReadyForUpdate(true)) throw new Exception("Early reservation");
+clock.Advance(1);
+if (!worker.ReadyForUpdate(true) || (await worker.Submit(new("activate"))).Status != 409)
+    throw new Exception("Activation was not excluded during update preparation");
+clock.Advance(46);
+await Send(new("activate"));
+clock.Advance(310);
+if (worker.ReadyForUpdate(true)) throw new Exception("Active camera allowed an update");
+await Send(new("release"));
+if (worker.ReadyForUpdate()) throw new Exception("Standby must restart the idle timer");
+Console.WriteLine("PASS idle threshold, maintenance reservation, expiry and activation exclusion");
 await Send(new("activate"));
 await Send(new("home"));
 await Wait(() => driver.Homes == 2 && worker.State.HomeStatus == "retrying", "Retry after no observed movement", 6500);

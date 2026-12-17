@@ -81,6 +81,13 @@ jobs:
       - name: Smoke test RallyCheck without a camera
         run: ./tests/Smoke.ps1
 
+      - name: Test scheduled updates and interrupted install recovery on a disposable PC
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.version != ''
+        env:
+          TEST_RUNNER: ${{ runner.environment }}
+        shell: powershell
+        run: ./tests/ScheduledUpdate.ps1
+
       - name: Upload tested controller ZIP
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -78,7 +78,15 @@ record Settings(int Port, string? Device, string? Network)
                 (request.Method == "GET" || request.Headers.Origin.Count == 1);
             bool pairing = request.Method == "POST" && request.Headers.Origin.Count == 1 &&
                 (request.Path == "/api/pair/start" || request.Path == "/api/pair/poll");
-            if (browser || pairing)
+            // Also require the local administrator token for the updater.
+            // Serve proxies browser sessions through loopback.
+            bool maintenance = request.Path.StartsWithSegments("/internal");
+            if (maintenance && !IPAddress.IsLoopback(remote))
+            {
+                ctx.Response.StatusCode = 403;
+                return;
+            }
+            if (!maintenance && (browser || pairing))
             {
                 await next();
                 return;

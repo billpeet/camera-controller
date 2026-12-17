@@ -107,7 +107,7 @@ The remote assets and same-origin pairing requests are available within the allo
 
 | Method | Route | Body or result |
 | --- | --- | --- |
-| GET | /health | Process health, version, simulation flag, connection status |
+| GET | /health | Process health, version, simulation flag, connection status and camera readiness for updates |
 | POST | /api/pair/start | A six-digit code, private random ticket and lifetime. Keep the ticket in page memory. |
 | POST | /api/pair/poll | `{"ticket":"<ticket>","remember":false}` returns 202 while waiting, 204 with a session cookie after desktop approval, or 410 for an expired or used ticket. |
 | GET | /api/presets | Eight shared preset names, empty for default labels |
@@ -161,3 +161,56 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Remove.ps1
 ```
 
 Use `Get-Service CameraController` and the Windows Application event log for diagnostics. Do not run RallyCheck concurrently during ordinary use.
+
+## Automatic updates
+
+Updates are optional. First [verify a stable package](https://github.com/billpeet/camera-controller/blob/master/RELEASING.md#verify-a-download)
+and install the controller or upgrade an older installation manually to v1.1.0 or later.
+In an administrator Windows PowerShell window, run the following from the extracted package.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Configure-Updates.ps1
+```
+
+The **CameraController Update** task runs as SYSTEM at startup and every 15 minutes,
+starting about a minute after registration. It needs outbound HTTPS access to GitHub
+release downloads. No sign-in, GitHub token or inbound management connection is required.
+The task verifies the stable manifest with its embedded key. Only a higher version can
+be installed. The updater checks the ZIP size and SHA-256 before extracting any files.
+
+The service must have been in standby without commands for five minutes, and Camera
+Pairing must be closed. This measures controller activity. It cannot detect a meeting
+in another app. A final reservation blocks camera commands until the restart or for
+up to 45 seconds if the updater exits early. Credentials, certificates, pairing keys,
+preset labels, firewall rules and network settings stay in place.
+
+Only the service executable, Camera Pairing and Camera.ps1 are replaced. The updater
+checks the service version over pinned local HTTPS and loads the remote. A previously
+connected camera must reconnect. On failure, the task restores the previous files
+and skips that release until a newer one is available. It retains two previous versions.
+If interrupted during installation, the next run restores the backup before checking GitHub.
+
+### Check status or disable updates
+
+```powershell
+Get-ScheduledTaskInfo -TaskName 'CameraController Update'
+Get-Content "$env:ProgramFiles\CameraController\updates\status.json" -Raw | ConvertFrom-Json
+Start-ScheduledTask -TaskName 'CameraController Update'
+```
+
+Starting the task requests an immediate check and can install an eligible release.
+For a read-only signature check, run `CameraController.Updater.exe --check` from
+the verified package. If status shows `RecoveryRequired`, close Camera Pairing,
+check free space and file locks, and retry the task. Keep the backup and status files.
+
+Before a manual update, unregister the task with the following command. This keeps
+backups and quarantine state.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Configure-Updates.ps1 -Disable
+```
+
+Run the original enable command from a newly verified package to replace the privileged
+updater or re-enable checks. The updater never replaces itself or runs downloaded
+installer scripts. Removing the service with the current removal script also removes
+the task, its executable, local status and backups.

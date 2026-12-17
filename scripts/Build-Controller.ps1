@@ -21,9 +21,14 @@ try {
     if ($LASTEXITCODE) { throw 'Publish failed' }
     dotnet publish src/CameraController.Pair -c Release "-p:Version=$Version" -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/pair-publish
     if ($LASTEXITCODE) { throw 'Desktop app publish failed' }
+    dotnet run --project tests/CameraController.Updater.Tests -c Release
+    if ($LASTEXITCODE) { throw 'Updater checks failed' }
+    dotnet publish src/CameraController.Updater -c Release "-p:Version=$Version" -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/updater-publish
+    if ($LASTEXITCODE) { throw 'Updater publish failed' }
     node tests/controller.mjs $Version
     if ($LASTEXITCODE) { throw 'API checks failed' }
     $files = @('artifacts/server-publish/CameraController.Server.exe','artifacts/pair-publish/CameraController.Pair.exe',
+        'artifacts/updater-publish/CameraController.Updater.exe','scripts/controller/Configure-Updates.ps1',
         'scripts/controller/Install.ps1','scripts/controller/Update.ps1','scripts/controller/Remove.ps1',
         'scripts/controller/PairingShortcuts.ps1','scripts/controller/WebRtcFirewall.ps1',
         'scripts/controller/Camera.ps1','scripts/controller/Open-Tunnel.ps1','CONTROLLER.md','WebRTC-NOTICES.txt')

@@ -29,7 +29,7 @@ record Reply(int Status, string Message)
 }
 
 // One hardware thread. No unbounded command backlog and no network I/O inside a move.
-sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker> logger) : BackgroundService
+sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker> logger, TimeProvider? clock = null) : BackgroundService
 {
     sealed class Request(Command command, string? owner, CancellationToken cancellation)
     {
@@ -44,6 +44,24 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     }
 
     readonly object gate = new();
+    readonly TimeProvider time = clock ?? TimeProvider.System;
+    long idleSince = (clock ?? TimeProvider.System).GetTimestamp();
+    long? preparing;
+
+    bool Preparing => preparing is long start && time.GetElapsedTime(start) < TimeSpan.FromSeconds(45);
+
+    // Reserve standby under the same lock that admits commands. A crashed
+    // updater cannot block camera use indefinitely.
+    public bool ReadyForUpdate(bool reserve = false)
+    {
+        lock (gate)
+        {
+            if (Preparing || current != null || state.Active || state.Moving ||
+                time.GetElapsedTime(idleSince) < TimeSpan.FromMinutes(5)) return false;
+            if (reserve) preparing = time.GetTimestamp();
+            return true;
+        }
+    }
     readonly Channel<Snapshot> updates = Channel.CreateBounded<Snapshot>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
     public ChannelReader<Snapshot> Updates => updates.Reader;
@@ -64,6 +82,7 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     {
         lock (gate)
         {
+            if (Preparing) return Task.FromResult(Reply.Busy);
             if (command.Validate(state.Position) is string error) return Task.FromResult(new Reply(400, error));
             if (command.Action == "move" && owner == null) return Task.FromResult(new Reply(400, "Connection required."));
             if (current != null)
@@ -108,7 +127,11 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
 
     void Publish(Snapshot next)
     {
-        state = next with { Revision = state.Revision + 1 };
+        lock (gate)
+        {
+            if (state.Active && !next.Active) idleSince = time.GetTimestamp();
+            state = next with { Revision = state.Revision + 1 };
+        }
         updates.Writer.TryWrite(state);
     }
 
@@ -256,6 +279,7 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
             if (state.Moving) Publish(state with { Moving = false });
             lock (gate)
             {
+                idleSince = time.GetTimestamp();
                 current = null;
                 request.Result.TrySetResult(response);
                 request.Finished.TrySetResult(response);

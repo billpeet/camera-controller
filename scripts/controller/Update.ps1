@@ -9,6 +9,9 @@ $service = Get-CimInstance Win32_Service -Filter "Name='CameraController'"
 if (-not $service -or $service.PathName -ne ('"' + (Join-Path $root 'CameraController.Server.exe') + '"')) {
     throw 'Expected an existing CameraController installation.'
 }
+if (Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -eq 'CameraController Update') {
+    throw 'Run Configure-Updates.ps1 -Disable before a manual update.'
+}
 $files = @('CameraController.Server.exe','Camera.ps1','CameraController.Pair.exe')
 if (Get-Process -Name 'CameraController.Pair' -ErrorAction SilentlyContinue) { throw 'Close Camera Pairing before updating.' }
 foreach ($file in $files) {
