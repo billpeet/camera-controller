@@ -15,7 +15,7 @@ $secrets = Join-Path $root 'private'
 $rule = 'CameraController-HTTPS'
 $network = 'local'
 $address = '127.0.0.1'
-if (-not $Device) { $Device = 'auto' }
+$selection = if ($Device) { $Device } else { 'auto' }
 if ((Test-Path -LiteralPath $root) -or (Get-Service CameraController -ErrorAction SilentlyContinue) -or
     (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue)) { throw 'Existing CameraController installation or firewall rule. Remove it before reinstalling.' }
 if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { throw 'Port already in use.' }
@@ -59,7 +59,7 @@ try {
     New-Item -ItemType Directory -Path $secrets | Out-Null
     icacls.exe $secrets /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' 'NT SERVICE\CameraController:(OI)(CI)RX' | Out-Null
     if ($LASTEXITCODE) { throw 'Cannot restrict service credentials.' }
-    & $exe --initialize $Port $Device $network $address
+    & $exe --initialize $Port $selection $network $address
     if ($LASTEXITCODE) { throw 'Certificate provisioning failed.' }
     if (-not [Diagnostics.EventLog]::SourceExists('CameraController.Server')) {
         New-EventLog -LogName Application -Source 'CameraController.Server'
