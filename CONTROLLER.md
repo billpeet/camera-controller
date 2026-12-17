@@ -1,0 +1,163 @@
+# Camera Controller
+
+The Windows service controls one Logitech Rally and hosts the SvelteKit remote, WebRTC and MJPEG previews, REST API and SignalR hub.
+
+## Pair a browser
+
+1. Open `https://<camera-ip>:52742/` on the private LAN or the HTTPS address shown by `tailscale serve status` if configured. For the self-signed LAN certificate, verify its SHA-256 fingerprint against `Get-FileHash 'C:\Program Files\CameraController\server.cer'` on the camera PC before trusting it. Pair separately for each hostname.
+2. Leave the page open. It shows a six-digit code that expires in five minutes. Choose **Remember this device for 30 days** before approval if desired.
+3. On the camera PC, open **Camera Pairing** from the desktop or Start menu. Type the digits and select **Pair device**. The browser connects automatically. Use **Pair another device** to approve another browser, or close the app.
+4. Choose **Activate** to view and control the camera. Tap an arrow for a small adjustment or hold it to move continuously. **Stop** ends manual motion. **Standby** releases the shared camera session for everyone.
+
+Only approve codes you see on a browser you trust. Anyone signed in interactively to the camera PC can approve a device without elevation. The app uses a local Windows named pipe that denies network logons. The service keeps working when the app closes and before Windows sign-in. Previously paired devices keep their existing sessions when you update.
+
+If the code expires, select **Get a new code**. Refreshing the page starts a separate request. If the service restarts, pending requests expire. The optional `Open-Tunnel.ps1 -Destination user@host` script can open a temporary SSH tunnel. Pairing follows the same steps over that tunnel.
+
+**Edit** lets you name a slot independently of saving a position. Names are shared between browsers and stored under the installation's data folder. To replace a physical preset, activate the camera, frame the shot, choose **Edit**, select a slot, choose **Save current camera position** and confirm the overwrite. Recall by selecting the preset with Edit off. Keyboard controls are arrows, +/−, H, 1–8, Escape and ? for help.
+
+Pairing grants access to live video and camera control, including overwriting presets. The cookie is HttpOnly and SameSite Strict. The session lasts up to 12 hours by default, or 30 days if remembered. Choose **Unpair this device** under device settings to sign out on this browser. Neither the browser nor Camera Pairing needs the administrator token.
+
+## Live preview
+
+**Activate** makes live video available to every paired browser and authorised API client. The **Live** badge appears after the browser decodes a frame. The lower-left label shows the transport and resolution. The full image fits inside the preview, including when another application changes the camera format.
+
+WebRTC sends encrypted VP8 video directly to up to four browsers, targeting 20 frames per second at up to 1280 × 720. The camera or a meeting app determines the available source resolution. If a viewer cannot establish WebRTC, receives no frames for 4.5 seconds or arrives when the four ports are occupied, the remote switches to MJPEG over HTTPS at up to 10 frames per second and 960 pixels wide. Hide and show the preview to try WebRTC again.
+
+Use the eye button to hide or show video on this browser. Background tabs stop requesting frames. **Standby** ends the controller's feed for everyone. The controller also returns to standby after about 60 seconds without a control command, even while someone is watching. Choose **Activate** to start again.
+
+The service opens one shared read-only camera session and encodes each format only when viewers need it. Another app can keep the Rally running independently. There is no audio capture, recording, public STUN server or TURN relay.
+
+## Using the installed service
+
+Open administrator PowerShell on the camera PC. The helper reads the token from the protected installation folder and checks the exact server certificate. These examples use the default HTTPS port 52742.
+
+```powershell
+$camera = "$env:ProgramFiles\CameraController\Camera.ps1"
+& $camera -Action health
+& $camera
+& $camera -Action activate
+try {
+    & $camera -Action nudge -Pan 1 -Tilt 0
+    & $camera -Action zoom -Value 170
+    Start-Sleep -Seconds 2
+    & $camera | ConvertTo-Json -Depth 5
+    & $camera -Action home
+    Start-Sleep -Seconds 11
+    & $camera | ConvertTo-Json -Depth 5
+} finally {
+    & $camera -Action release
+}
+```
+
+If script execution is restricted, use the following form for individual commands after reviewing the script.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\CameraController\Camera.ps1" -Action state
+```
+
+**Activation opens the camera and may light its indicator.** Idle Rally cameras can accept commands without changing position. Activate explicitly before controlling the camera. Release it when finished. A service restart or physical reconnection requires fresh activation and never moves the camera automatically.
+
+The reported angles can reflect the parked position or take several seconds to settle. A command acknowledgement confirms driver acceptance. Compare the measured position after the move. After Home, the service monitors the axes for five seconds and retries once if all readings are unchanged. A new PTZ command, Stop, release or disconnection of the physical device cancels a pending retry. An unchanged position can also mean the camera was already home.
+
+## Tailscale administration
+
+For remote access before Windows sign-in, configure Tailscale in unattended mode. Tailscale Serve handles HTTPS on port 443 for permitted tailnet devices and forwards to the controller's self-signed HTTPS listener on loopback. The controller still requires pairing or a bearer token. The existing LAN firewall rule and tailnet access policy remain in effect.
+
+Serve persists independently of the Windows service. Run `tailscale serve status` on the camera PC to inspect it. To set up the route, first verify that port 443 has no other Serve handler and that the controller owns port 52742, then run the following command.
+
+```powershell
+tailscale serve --bg --https=443 https+insecure://127.0.0.1:52742
+```
+
+Before uninstalling the controller or reusing its port, remove this route with `tailscale serve --https=443 off`. The proxy skips certificate verification only for its connection to the local self-signed service.
+
+### WebRTC networking
+
+The browser negotiates video over the paired SignalR connection. It initiates encrypted media over UDP to one address on the camera PC. LAN clients use the local address that received HTTPS. For a Tailscale Serve hostname ending in `.ts.net`, the server advertises the Tailscale IPv4 address. The Serve proxy still carries controls and MJPEG. Tailscale access policy must allow the viewing device to reach the camera PC on the media ports.
+
+The installer and updater add a private-profile UDP rule for ports 52750, 52752, 52754 and 52756 scoped to the controller service, executable and existing LAN interface and subnet. Add `-Tailscale` on install or update to also add a private-profile rule on the Tailscale interface for peers in `100.64.0.0/10`. It does not configure Serve itself or change any tailnet grants. No port forwarding is needed. The removal script removes both UDP rules.
+
+## LAN clients
+
+The server uses HTTPS with a unique self-signed certificate and a random 256-bit bearer token. Use a trusted administrative channel to copy **only** these three files from the installed service to an access-controlled directory on the client. Never send the token in chat or copy the private PFX. Anyone with the token and network access can view live video, move the camera and overwrite presets.
+
+| Source under Program Files\\CameraController | Client destination |
+| --- | --- |
+| Camera.ps1 | Camera.ps1 |
+| server.cer | server.cer |
+| private\\token.txt | private\\token.txt |
+
+From the client directory, set the server to the camera PC's private IPv4 address. Replace the example address below.
+
+```powershell
+$server = 'https://192.0.2.10:52742'
+.\Camera.ps1 -Server $server -Action health
+.\Camera.ps1 -Server $server -Action activate
+.\Camera.ps1 -Server $server -Action recall -Slot 1
+Start-Sleep 5
+.\Camera.ps1 -Server $server
+.\Camera.ps1 -Server $server -Action release
+```
+
+The PowerShell client pins the certificate without changing the system trust store. For another HTTP client, configure server certificate trust or pinning first. Browsers will not automatically trust the self-signed certificate. Requests must include `Authorization: Bearer <token>`. Cross-origin browser requests are denied. Only a SignalR WebSocket upgrade may pass `access_token` as a query parameter. Do not log upgrade URLs.
+
+## HTTP API
+
+The remote assets and same-origin pairing requests are available within the allowed network. Camera data, health and controls require authentication. Control requests are POSTs with JSON bodies. Empty requests can use `{}`. The API addresses the single configured camera.
+
+| Method | Route | Body or result |
+| --- | --- | --- |
+| GET | /health | Process health, version, simulation flag, connection status |
+| POST | /api/pair/start | A six-digit code, private random ticket and lifetime. Keep the ticket in page memory. |
+| POST | /api/pair/poll | `{"ticket":"<ticket>","remember":false}` returns 202 while waiting, 204 with a session cookie after desktop approval, or 410 for an expired or used ticket. |
+| GET | /api/presets | Eight shared preset names, empty for default labels |
+| PUT | /api/presets/1 | `{"id":"<camera ID>","label":"Lectern"}`, up to 32 characters |
+| GET | /api/camera | Last measured snapshot |
+| GET | /api/camera/preview | Authenticated MJPEG stream (`multipart/x-mixed-replace` with per-frame `Content-Length`). Returns 409 in standby. |
+| POST | /api/camera/activate | Open or renew the shared camera session |
+| POST | /api/camera/release | Release the session |
+| POST | /api/camera/nudge | `{"pan":1,"tilt":0}` for a 100 ms pulse |
+| POST | /api/camera/stop | Stop manual movement on both axes, cancel Home retry |
+| POST | /api/camera/zoom | `{"value":170}` in the driver range and step |
+| POST | /api/camera/home | Native Logitech Home |
+| POST | /api/camera/presets/1/recall | Recall hardware slot 1–8 |
+| POST | /api/camera/presets/1/save | `{"confirmSlot":1}` overwrites the indicated hardware slot |
+
+Pan −1 means left and 1 means right. Tilt −1 means down and 1 means up. Zero disables one axis. Both cannot be zero in a movement command. The PowerShell save form is `-Action save -Slot 1 -ConfirmSlot 1`. It permanently replaces the existing preset.
+
+State includes `revision`, `id`, `name`, `connected`, `active`, `position` (pan, tilt, zoom, range and preset support), `measuredAt`, `moving`, `homeStatus` and `error`. Movement indicates an active manual command. Firmware-driven preset travel can continue after acknowledgement. Home status can be null, observing, retrying, changed or unchanged. Changed means an axis changed, not that the target was reached. Revisions restart with the service.
+
+Expect HTTP 200 for accepted commands, 400 for invalid input, 401 for failed authentication, 403 for blocked network or origin, 409 for inactive, busy or stale actions, 422 for unavailable preset support, 502 for a driver failure and 503 while disconnected. Reconnect polling runs every three seconds and faster after controls. Never blindly retry preset writes.
+
+## SignalR
+
+Connect to `/hubs/camera` using WebSockets and the JSON protocol. Send the same token via the client's accessTokenFactory. Listen for `StateChanged(snapshot)` and call `GetState()` on initial connection and reconnection. Revisions can skip when a client is slow.
+
+- `Activate()`, `Release()`, `Nudge(pan, tilt)`, `SetZoom(value)`, `GoHome()`, `RecallPreset(slot)`, `SavePreset(slot, confirmSlot)` return a status and message.
+- `StartPreview({ufrag,password,fingerprint,payload})` supplies the local ICE credentials, SHA-256 DTLS fingerprint and VP8 payload ID from a browser offer with a single receive-only video transceiver. It returns an SDP answer or null. Do not log these fields. `StopPreview()` ends only this connection's stream. Standby ends every stream.
+- `StartMove(pan, tilt)` holds the requested direction. Wait for status 200 before starting heartbeats. Only one connection may own a move.
+- Invoke `KeepAlive()` every 150 ms while pressed. A false result means ownership ended. SignalR transport pings do not renew movement.
+- Invoke `StopMove()` immediately on release, pointer cancellation or loss of focus. Any authorised controller can stop the current move. The service stops on disconnect, shutdown or after 500 ms without a heartbeat from the owner. Reconnection never restarts movement. Driver or USB faults can delay physical stops.
+
+## Installation and maintenance
+
+For an existing service, extract the full package and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Update.ps1` as administrator. Use `-Tailscale` for tailnet WebRTC. This restarts the service and preserves credentials, camera ID and the HTTPS rule. The native VP8 encoder needs the Microsoft Visual C++ x64 runtime. If it is unavailable the controller can still serve MJPEG. Back up any preset name files before uninstalling. Removal deletes browser session keys and names, but leaves hardware presets alone.
+
+Extract the Windows x64 package. In administrator Windows PowerShell 5.1, choose either a local-only install or a private network interface. No .NET runtime install is required. Do not install twice.
+
+```powershell
+# Local only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
+# LAN example for a PC with a private Ethernet interface and a single Rally
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1 -LanInterface Ethernet
+```
+
+Optional `-Device` takes the 12-character ID from RallyCheck. Without one, the process pins the only Rally found for the duration of the run. Use the same USB port. Specify `-Port` to change the default and pass the corresponding origin to the client. The installer creates an automatic Local Service, a restricted credential directory, restart actions and an Application event log source. The LAN rule restricts the service and executable to the chosen private interface, local address, IPv4 subnet and TCP port. Reserve the PC's IPv4 address. A network change requires updating the rule and settings and reissuing the certificate.
+
+The self-signed certificate lasts one year. To rotate the credentials, reinstall and distribute the new client token and public certificate. To remove the service, rule and credentials, use the package's removal script from administrator PowerShell.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Remove.ps1
+```
+
+Use `Get-Service CameraController` and the Windows Application event log for diagnostics. Do not run RallyCheck concurrently during ordinary use.

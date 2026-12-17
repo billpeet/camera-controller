@@ -1,0 +1,22 @@
+**/obj/
+**/bin/
+artifacts/
+.vs/
+*.user
+node_modules/
+.svelte-kit/
+src/web/build/
+src/web/test-results/
+
+# Local configuration, service credentials and browser session keys
+.env
+.env.*
+!.env.example
+private/
+*.pfx
+*.p12
+*.pem
+*.key
+token.txt
+key-*.xml
+presets-*.json

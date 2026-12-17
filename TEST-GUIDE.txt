@@ -1,0 +1,114 @@
+RallyCheck  |  Logitech Rally on Windows 11 x64
+================================================
+
+Extract the entire zip to a local folder first. No .NET install is needed.
+Use a test meeting and a room where moving the camera is safe. Let people
+know when you test live video. The dashboard is local to this PC.
+
+1. Interactive baseline
+-----------------------
+Double-click RallyCheck.exe. Keep its console open. Your browser should
+open http://127.0.0.1:52741/ (use this exact address).
+
+The app selects a single device whose name contains Rally. The detected
+list includes a short ID. If there are multiple matches or a different
+device name, close the console and use PowerShell in the extracted folder:
+
+  .\RallyCheck.exe --device ABCD12345678
+
+Replace ABCD12345678 with the correct ID. Only select the intended camera.
+RallyCheck remembers the device path for this run. Use the same USB port
+when reconnecting. Discovery retries about every three seconds.
+
+Check the zoom range and current value, and whether a Logitech presets
+node was found. An unsupported relative-position read does not necessarily
+mean the camera cannot move. Try the arrows, zoom and Home with a clear
+view of the camera. Arrows pulse for 100 ms. If movement persists, use Stop.
+Confirm physical movement and mark Movement OK or Movement failed.
+
+Click Start preview. Check for a moving picture, not just a frame counter.
+The diagnostic preview samples up to about 8 frames/s. It uses shared
+read-only video capture. No audio is requested or video saved. Camera
+controls use a separate Windows interface. A missing image can be tested
+independently of motion and presets.
+
+Only if an unused preset slot is available, choose it and confirm Save.
+This overwrites the hardware preset. Move away, Recall the same number,
+and verify the view. Skip Save if all slots are in use.
+
+2. Meeting coexistence and recovery
+-----------------------------------
+Use Teams or Zoom on this PC and select the physical Rally in that app.
+ * Preview first. With preview running, turn on the meeting camera.
+ * Mark Meeting camera on. Check BOTH views update for 20 seconds.
+   Test a small pan and zoom. Click Read again. Mark the results.
+ * Stop preview. Keep the meeting camera on, then start preview again.
+   Verify both views and controls. Record observations with the buttons.
+ * Turn off the meeting camera and mark it. While preview is still on,
+   unplug and reconnect the USB host cable. Check that frames resume.
+ * Download report. The log includes timestamps, Windows build, session,
+   device names, IDs, local paths, driver results and observations.
+   Review before sharing. There are no saved camera images in the report.
+
+Close RallyCheck with Ctrl+C in its console. Closing the browser alone
+leaves the server running. A manually started preview expires about
+20 seconds after its controlling tab stops renewing it.
+
+3. Windows service and reboot
+-----------------------------
+Optional. Use an administrator PowerShell in the extracted folder.
+Run the following after reviewing the unsigned script:
+
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Service.ps1
+
+If needed append -Device ABCD12345678. This installs a copy under Program
+Files as an automatically starting Local Service. It does not open any
+firewall ports. Only run one mode at a time. Every service start attempts
+shared video for 90 seconds even if nobody is signed in. It reads control
+capabilities, but sends no movement, preset or zoom writes automatically.
+
+Open http://127.0.0.1:52741/ and check the mode says Windows service.
+Allow the automatic preview to finish before starting a manual one.
+Repeat the meeting and recovery tests above. Download the service report.
+
+Restart Windows, stay at the sign-in screen for at least two minutes,
+then sign in. Open the same dashboard and download the NEW report.
+Check for session 0, device discovery, zoom reads and increasing Live
+frame counts BEFORE the sign-in time. A new session 0 log by itself does
+not prove that the camera worked before login. An Off status after the
+90-second test is expected. Boot testing verifies reads and video only.
+Actual motor writes must be tested deliberately from the dashboard.
+
+The listener accepts only 127.0.0.1:52741. If an approved SSH server is
+already available on the camera PC, an optional way to use the dashboard
+from another computer before Windows desktop login is to run there:
+
+  ssh -N -L 127.0.0.1:52741:127.0.0.1:52741 user@camera-pc
+
+Then open http://127.0.0.1:52741/ on that computer. SSH creates its own
+login. Do the unattended boot test separately. No LAN listener or SSH
+server is installed by RallyCheck. Anyone with local access can use the
+dashboard. Remove the service when diagnostics are finished.
+
+4. Remove the service
+---------------------
+From administrator PowerShell in the extracted folder:
+
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Remove-Service.ps1
+
+This removes the service and its installed binary. Reports remain in
+%ProgramData%\RallyCheck\Logs for the service and
+%LocalAppData%\RallyCheck\Logs for interactive runs.
+
+Troubleshooting
+---------------
+ * If the console closes immediately, run .\RallyCheck.exe from PowerShell.
+   A service or another copy may already be using the port.
+ * Compare interactive and service reports. Check Settings > Privacy &
+   security > Camera and desktop app camera access. If Windows offers a
+   multi-app camera setting, record its initial value before retesting.
+ * If the meeting loses video, stop the preview and close RallyCheck.
+   For service mode, use Stop-Service RallyCheck from administrator
+   PowerShell. Note which app started first and the timestamp.
+ * Retain the interactive, service and post-reboot reports along with
+   the meeting app name and a note on which physical movements worked.

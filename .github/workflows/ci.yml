@@ -1,0 +1,124 @@
+name: Windows CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable version (X.Y.Z). Leave empty for a test build.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ inputs.version && 'stable-release' || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
+
+jobs:
+  controller:
+    name: Build and test Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      VERSION: ${{ inputs.version || '0.0.0-dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release version and signing tests
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          if ($env:REQUESTED) {
+            if ($env:GITHUB_REF -cne 'refs/heads/master') { throw 'Release from master only' }
+            . ./scripts/release/Release.ps1
+            Get-StableVersion $env:REQUESTED
+          }
+          ./tests/Release.ps1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+
+      - name: Install pnpm
+        run: npm install --global pnpm@12.4.2
+
+      - name: Build controller, run hardware-independent and API tests, and package
+        run: ./scripts/Build-Controller.ps1 -Version $env:VERSION
+
+      - name: Check ZIP contents and checksums
+        run: ./tests/Package.ps1 -Version $env:VERSION
+
+      - name: Exercise desktop pairing against the simulator
+        run: ./tests/Pairing.ps1
+
+      - name: Install Playwright Chromium
+        working-directory: src/web
+        run: pnpm exec playwright install chromium --only-shell
+
+      - name: Test browser controls, WebRTC and MJPEG fallback
+        working-directory: src/web
+        run: pnpm test
+
+      - name: Build the diagnostic utilities
+        run: |
+          dotnet build tests/RallyCheck.Peer -c Release
+          if ($LASTEXITCODE) { throw 'Peer build failed' }
+          ./scripts/Build.ps1
+
+      - name: Smoke test RallyCheck without a camera
+        run: ./tests/Smoke.ps1
+
+      - name: Upload tested controller ZIP
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: artifacts/CameraController-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    name: Sign and publish stable release
+    needs: controller
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.version != ''
+    runs-on: windows-2025
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CameraController-win-x64.zip
+          path: artifacts
+          skip-decompress: true
+
+      - name: Sign the tested ZIP and verify against the pinned key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: ./scripts/release/Sign-Release.ps1 -Directory artifacts -Version $env:VERSION
+
+      - name: Verify draft assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release/Publish-Release.ps1 -Directory artifacts -Version $env:VERSION
