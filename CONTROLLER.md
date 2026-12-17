@@ -34,6 +34,7 @@ Open administrator PowerShell on the camera PC. The helper reads the token from 
 ```powershell
 $camera = "$env:ProgramFiles\CameraController\Camera.ps1"
 & $camera -Action health
+& $camera -Action updates
 & $camera
 & $camera -Action activate
 try {
@@ -108,6 +109,7 @@ The remote assets and same-origin pairing requests are available within the allo
 | Method | Route | Body or result |
 | --- | --- | --- |
 | GET | /health | Process health, version, simulation flag, connection status and camera readiness for updates |
+| GET | /api/updates | Running version, latest known stable version, last check in UTC, automatic update setting, status and quarantined version |
 | POST | /api/pair/start | A six-digit code, private random ticket and lifetime. Keep the ticket in page memory. |
 | POST | /api/pair/poll | `{"ticket":"<ticket>","remember":false}` returns 202 while waiting, 204 with a session cookie after desktop approval, or 410 for an expired or used ticket. |
 | GET | /api/presets | Eight shared preset names, empty for default labels |
@@ -191,6 +193,21 @@ and skips that release until a newer one is available. It retains two previous v
 If interrupted during installation, the next run restores the backup before checking GitHub.
 
 ### Check status or disable updates
+
+Open **Device settings → Updates** in a paired browser. The view shows the
+version running on the camera PC and the most recent report from its updater.
+The check time uses the browser’s local time zone. The view refreshes while
+open. **Refresh status** reads the report immediately without contacting
+GitHub, starting the scheduled task or waking the camera.
+
+**Automatic updates** reflects the last setting saved by the configuration
+script. Installations configured with v1.1.0 can show **Unconfirmed** until
+an administrator runs the current configuration script to enable or disable
+the task. If checks stop for more than 45 minutes, check Task Scheduler on
+the camera PC. Detailed errors and recovery information stay on that PC.
+
+To inspect the task, read its full report or request an immediate check,
+use administrator PowerShell on the camera PC.
 
 ```powershell
 Get-ScheduledTaskInfo -TaskName 'CameraController Update'

@@ -69,6 +69,8 @@ static class Api
         {
             running = true, version, simulation, connected = worker.State.Connected, updateReady = worker.ReadyForUpdate()
         }));
+        var updates = simulation ? null : Path.Combine(AppContext.BaseDirectory, "updates");
+        app.MapGet("/api/updates", () => UpdateStatus.Read(updates, version, DateTimeOffset.UtcNow));
         app.MapPost("/internal/update/prepare", () =>
             worker.ReadyForUpdate(reserve: true) ? Results.NoContent() : Results.Conflict());
         var api = app.MapGroup("/api/camera");

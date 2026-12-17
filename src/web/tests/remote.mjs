@@ -62,6 +62,46 @@ try {
   const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   await pair(desktop,true);
   await pair(phone,false);
+  // Exercise the real paired API first, then display representative scheduler reports.
+  await button(desktop,'Device settings').click();
+  await button(desktop,'Updates').click();
+  const dialog = desktop.getByRole('dialog',{name:'Updates'});
+  await dialog.getByText('Simulator',{exact:true}).waitFor();
+  await dialog.getByText('Off',{exact:true}).waitFor();
+  await button(desktop,'Back to device settings').click();
+  assert(await button(desktop,'Updates').evaluate(el=>el===document.activeElement));
+  await button(desktop,'Close').click();
+
+  for (const [page, mode] of [[desktop,'desktop'],[phone,'phone']]) {
+    let report = {installed:'1.2.0',latest:'1.3.0',checkedUtc:'2026-09-12T13:45:00Z',automatic:true,
+      status:'WaitingForIdle',quarantined:null};
+    await page.route('**/api/updates', route => report ? route.fulfill({json:report}) : route.fulfill({status:503}));
+    await button(page,'Device settings').click();
+    await button(page,'Updates').click();
+    const panel = page.getByRole('dialog',{name:'Updates'});
+    await panel.getByText('Waiting for standby').waitFor();
+    await panel.getByText('v1.2.0',{exact:true}).waitFor();
+    await panel.getByText('v1.3.0',{exact:true}).waitFor();
+    assert.equal(await panel.locator('time').getAttribute('datetime'),report.checkedUtc);
+    assert(await panel.evaluate(d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight));
+    await page.screenshot({path:'../../artifacts/updates-'+mode+'.png'});
+    report = {...report,status:'RolledBack',quarantined:'1.3.0'};
+    await button(page,'Refresh status').click();
+    await panel.getByText('Previous version restored').waitFor();
+    report = {...report,status:'Current',latest:'1.2.0',quarantined:null};
+    await button(page,'Refresh status').click();
+    await panel.getByText('Up to date').waitFor();
+    report = null;
+    await button(page,'Refresh status').click();
+    await panel.getByText('Can’t reach the controller').waitFor();
+    await page.unroute('**/api/updates');
+    await button(page,'Refresh status').click();
+    await panel.getByText('Simulator',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({state:'hidden'});
+  }
+  assert.equal((await state()).active,false);
+  console.log('PASS paired update status, mobile and desktop layout, refresh, rollback and reconnect');
   await desktop.reload();
   await button(desktop,'Activate').waitFor();
   await sleep(250);

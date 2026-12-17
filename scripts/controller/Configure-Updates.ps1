@@ -43,6 +43,7 @@ try {
     }
     if ($Disable -or $Remove) {
         if ($task) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
+        if ($guard -and !$Remove) { Set-Content -LiteralPath (Join-Path $work 'schedule.txt') -Value 'disabled' -Encoding Ascii }
     } else {
         Copy-Item -LiteralPath $source -Destination "$exe.new" -Force
         Move-Item -LiteralPath "$exe.new" -Destination $exe -Force
@@ -53,6 +54,7 @@ try {
         )
         $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
         Register-ScheduledTask -TaskName $name -TaskPath '\' -User 'SYSTEM' -RunLevel Highest -Action $action -Trigger $triggers -Settings $options -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $work 'schedule.txt') -Value 'enabled' -Encoding Ascii
     }
 } finally {
     if ($guard) { $guard.Dispose() }

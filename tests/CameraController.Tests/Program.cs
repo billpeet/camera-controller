@@ -15,6 +15,37 @@ static async Task Wait(Func<bool> condition, string test, int timeout = 4500)
     Console.WriteLine("PASS " + test);
 }
 
+var reports = Directory.CreateTempSubdirectory();
+try
+{
+    var now = DateTimeOffset.UtcNow;
+    var schedule = Path.Combine(reports.FullName, "schedule.txt");
+    var journal = Path.Combine(reports.FullName, "status.json");
+    UpdateStatus Read(int minutes = 0) => UpdateStatus.Read(reports.FullName, "1.2.0", now.AddMinutes(minutes));
+    if (Read() is not { Automatic: false, Status: "Disabled" }) throw new Exception("Expected manual installation");
+    File.WriteAllText(schedule, "enabled\r\n");
+    if (Read() is not { Automatic: true, Status: "Pending" }) throw new Exception("Missing first check");
+    File.WriteAllText(journal, System.Text.Json.JsonSerializer.Serialize(new
+    {
+        status = "WaitingForIdle", checkedUtc = now, installed = "1.1.0", latest = "1.3.0",
+        error = "Private information", pending = new { target = "1.3.0" }
+    }));
+    if (Read() is not { Installed: "1.2.0", Status: "WaitingForIdle", Latest: "1.3.0", Automatic: true } ||
+        Read().CheckedUtc != now || Read(46).Status != "Stale") throw new Exception("Incorrect status projection");
+    File.WriteAllText(schedule, "disabled");
+    if (Read() is not { Automatic: false, Status: "Disabled" }) throw new Exception("Old check overrode disabled schedule");
+    File.Delete(schedule);
+    if (Read().Automatic != null) throw new Exception("Assumed schedule for a legacy updater");
+    File.WriteAllText(journal, """{"status":"RolledBack","quarantined":"1.3.0","latest":"private information"}""");
+    if (Read() is not { Status: "RolledBack", Quarantined: "1.3.0", Latest: null }) throw new Exception("Unsafe rollback data");
+    File.WriteAllText(journal, "{");
+    if (Read().Status != "Unknown") throw new Exception("Invalid journal");
+    using var locked = File.Open(journal, FileMode.Open, FileAccess.Read, FileShare.None);
+    if (Read().Status != "Unknown") throw new Exception("Locked journal");
+    Console.WriteLine("PASS update reporting, disabled and legacy schedules, stale, invalid and locked journals");
+}
+finally { reports.Delete(true); }
+
 var clock = new TestClock();
 var pairing = new Pairing(clock);
 var first = pairing.Start()!;

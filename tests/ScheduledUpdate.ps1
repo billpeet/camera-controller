@@ -36,6 +36,9 @@ try {
     if ($task.Triggers.Count -ne 2 -or 'PT15M' -notin $task.Triggers.Repetition.Interval -or
         $task.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') { throw 'Task registration mismatch.' }
     Invoke-UpdateTask Current
+    $report = & "$root\Camera.ps1" -Action updates
+    if (!$report.automatic -or $report.status -ne 'Current' -or $report.installed -ne $env:VERSION -or
+        !$report.checkedUtc -or !$report.latest) { throw 'The service did not report the SYSTEM update check.' }
     Write-Host 'PASS SYSTEM task, signed release check and installed version'
 
     # Simulate loss of power during a swap with no usable service.
@@ -53,7 +56,13 @@ try {
         throw 'Failed to restore the service.'
     }
     Write-Host 'PASS scheduled task restored files, restarted the service and verified HTTPS health'
+    $report = & "$root\Camera.ps1" -Action updates
+    if ($report.status -ne 'RolledBack' -or $report.quarantined -ne '65534.0.0' -or
+        $report.PSObject.Properties['error'] -or $report.PSObject.Properties['pending']) { throw 'Unexpected rollback report.' }
     & "$package\Configure-Updates.ps1" -Disable
+    $report = & "$root\Camera.ps1" -Action updates
+    if ($report.status -ne 'Disabled' -or $report.automatic -ne $false) { throw 'Disabled task reported as enabled.' }
+    Write-Host 'PASS authenticated update reports while enabled, rolled back and disabled'
 } finally {
     & "$package\Remove.ps1"
 }

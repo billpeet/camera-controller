@@ -24,6 +24,10 @@ from a verified release. The PC checks GitHub at startup and every 15 minutes.
 Updates wait for five minutes of camera standby and a closed pairing app.
 The updater verifies the signed package and rolls back if startup checks fail.
 
+Open **Device settings → Updates** in the paired remote to see the installed
+version, latest known release, automatic update setting and last check.
+[Refresh status](CONTROLLER.md#check-status-or-disable-updates) reads the latest report from the camera PC.
+
 ## Development
 
 [Windows CI](https://github.com/billpeet/camera-controller/actions/workflows/ci.yml)

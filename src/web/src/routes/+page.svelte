@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import {
-    ArrowUp, Check, CircleAlert, Crosshair, House, Keyboard,
+    ArrowLeft, ArrowUp, Check, ChevronRight, CircleAlert, Crosshair, Download, House, Keyboard,
     LoaderCircle, LogOut, Maximize, Minimize, Minus, MoreHorizontal, MoveHorizontal,
     MoveVertical, Pencil, Power, Save, Scan, Square, X, ZoomIn, Plus
   } from '@lucide/svelte';
   import Pair from '$lib/Pair.svelte';
   import Preview from '$lib/Preview.svelte';
+  import Updates from '$lib/Updates.svelte';
   import { Remote } from '$lib/remote.svelte';
   import { Motion } from '$lib/motion.svelte';
   import './remote.css';
@@ -26,7 +27,9 @@
   let camera = $derived(remote.camera);
   let position = $derived(camera?.position);
   let range = $derived(position?.range ?? { min:100, max:1500, step:1, default:100 });
-  let modal = $state<'keys' | 'menu' | 'edit' | 'save' | 'signout'>('menu');
+  let modal = $state<'keys' | 'menu' | 'updates' | 'edit' | 'save' | 'signout'>('menu');
+  let updateButton = $state<HTMLButtonElement>();
+  let backButton = $state<HTMLButtonElement>();
   let dialog: HTMLDialogElement;
   let editor = $state<HTMLInputElement>();
   let slot = $state(1);
@@ -57,6 +60,7 @@
 
   $effect(() => {
     if (!remote.active) abortInput();
+    if (remote.link === 'unpaired' && modal === 'updates') dialog.close();
   });
 
   function abortInput() {
@@ -126,10 +130,13 @@
     slot = number;
     modalError = '';
     if (view === 'edit') label = remote.labels[number - 1] || '';
+    const returning = modal === 'updates' && view === 'menu';
     modal = view;
     await tick();
     if (!dialog.open) dialog.showModal();
     if (view === 'edit') editor?.focus();
+    if (view === 'updates') backButton?.focus();
+    if (returning) updateButton?.focus();
   }
   async function confirm() {
     if (saving) return;
@@ -303,10 +310,14 @@
 
 {#if remote.notice}<div role="status" class="notice" class:failure={remote.error}>{remote.notice}</div>{/if}
 
-<dialog bind:this={dialog} aria-labelledby="dialog-title" oncancel={e=>{if(saving)e.preventDefault()}}>
+<dialog bind:this={dialog} aria-labelledby="dialog-title" oncancel={e=>{if(saving)e.preventDefault()}}
+  onclose={() => {if (modal === 'updates') modal = 'menu';}}>
   <div class="heading">
-    <h2 id="dialog-title">
-      {modal === 'keys' ? 'Keyboard shortcuts' : modal === 'menu' ? 'Device settings' :
+    {#if modal === 'updates'}
+      <button class="icon back" aria-label="Back to device settings" bind:this={backButton} onclick={()=>show('menu')}><ArrowLeft size={19}/></button>
+    {/if}
+    <h2 id="dialog-title" class="grow">
+      {modal === 'keys' ? 'Keyboard shortcuts' : modal === 'menu' ? 'Device settings' : modal === 'updates' ? 'Updates' :
         modal === 'edit' ? 'Edit preset '+slot : modal === 'save' ? 'Overwrite preset '+slot+'?' : 'Unpair this device?'}
     </h2>
     <button class="icon" aria-label="Close" disabled={saving} onclick={()=>dialog.close()}><X size={20}/></button>
@@ -315,10 +326,13 @@
     {#each shortcuts as shortcut}
       <div class="keyrow"><span>{shortcut[0]}</span><kbd>{shortcut[1]}</kbd></div>
     {/each}
+  {:else if modal === 'updates'}
+    <Updates/>
   {:else if modal === 'menu'}
     <p>{camera?.name || 'Camera Controller'}</p>
     <p class="mono">{camera?.id || 'Connecting…'}</p>
     <p>All paired devices can view live video while the camera is active. Hiding preview affects only this screen. The camera returns to standby after 60 seconds without a control command.</p>
+    <button class="menuitem" bind:this={updateButton} onclick={()=>show('updates')}><Download size={18}/>Updates<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
     <button class="menuitem" onclick={()=>show('keys')}><Keyboard size={18}/>Keyboard shortcuts</button>
     <button class="menuitem danger" onclick={()=>show('signout')}><LogOut size={17}/>Unpair this device</button>
   {:else}

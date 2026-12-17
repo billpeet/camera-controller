@@ -104,6 +104,11 @@ try {
   await request('/internal/update/prepare', {}, 409);
   if (process.argv[2]) assert.equal(health.version, process.argv[2]);
   await request('/health', undefined, 401, {});
+  await request('/api/updates', undefined, 401, {});
+  await request('/api/updates', {}, 405);
+  assert.deepEqual(await request('/api/updates'), {
+    installed: health.version, latest: null, checkedUtc: null, quarantined: null, automatic: false, status: 'Simulation'
+  });
   await request('/api/pairing-code', {}, 404);
   await request('/api/pair', {code:'123456'}, 401, {Origin:origin});
   await request('/api/pair/start', {}, 401, {});

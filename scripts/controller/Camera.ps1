@@ -3,7 +3,7 @@ param(
     [string]$Server = 'https://127.0.0.1:52742',
     [string]$TokenFile,
     [string]$Certificate,
-    [ValidateSet('state','health','activate','release','nudge','stop','zoom','home','recall','save')][string]$Action = 'state',
+    [ValidateSet('state','health','updates','activate','release','nudge','stop','zoom','home','recall','save')][string]$Action = 'state',
     [int]$Pan, [int]$Tilt, [int]$Value, [int]$Slot, [int]$ConfirmSlot
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,7 @@ try {
     switch ($Action) {
         'state' {}
         'health' { $path = '/health' }
+        'updates' { $path = '/api/updates' }
         'zoom' { $path += '/zoom'; $body = @{value=$Value} }
         'nudge' { $path += '/nudge'; $body = @{pan=$Pan;tilt=$Tilt} }
         'recall' { $path += "/presets/$Slot/recall" }
@@ -46,7 +47,7 @@ try {
         default { $path += "/$Action" }
     }
     $url = [Uri]::new($uri,$path)
-    if ($Action -in 'state','health') { $response = $client.GetAsync($url).GetAwaiter().GetResult() }
+    if ($Action -in 'state','health','updates') { $response = $client.GetAsync($url).GetAwaiter().GetResult() }
     else {
         $content = [Net.Http.StringContent]::new(($body | ConvertTo-Json -Compress),[Text.Encoding]::UTF8,'application/json')
         $response = $client.PostAsync($url,$content).GetAwaiter().GetResult()
