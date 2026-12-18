@@ -114,4 +114,53 @@ Assert-True ($script:clicks -notcontains 'Start') 'Started wrong meeting'
 $script:clicks = @()
 $card[0].Name = 'Morning session'
 Assert-True ((Invoke-Zoom $start).state -eq 'preview' -and $script:clicks[-1] -eq 'Start') 'Scheduled start did not reach preview'
+
+# Zoom can show the action only on the details card for a later meeting.
+$script:clicks = @()
+$future = [datetime]::Today.AddDays(1)
+$header = $future.ToString('dddd, MMMM d, yyyy',[cultureinfo]::InvariantCulture)
+$label = $future.ToString('dddd MMMM d',[cultureinfo]::InvariantCulture)
+$script:agendaItems = @(
+    Node 20 "(Agenda) $header, 0 all day events"
+    Node 34 '1:00 PM to 2:00 PM Afternoon session'
+    Node 43 'Open Chat Afternoon session' 3
+    Node 57 'More options for Afternoon session' 4
+)
+$script:card = @(
+    Node 41 'Afternoon session'
+    Node 41 "$label, 1:00 - 2:00 PM"
+    Node 43 ' Start'
+    Node 57 'More options for Afternoon session'
+    Node 43 'Close'
+)
+function Get-CardItems {
+    if ($script:clicks[-1] -eq $script:agendaItems[1].Name) { $script:card }
+}
+$list = Invoke-Zoom @{action='agenda'}
+Assert-True ($list.meetings.Count -eq 1 -and $list.meetings[0].button -eq 'Start') 'Missing meeting with Start only on its card'
+Assert-True ($script:clicks[-1] -eq 'Close' -and $script:clicks -notcontains ' Start') 'Listing activated a meeting or left the card open'
+$target = $list.meetings[0].key
+$script:agendaItems += Node 43 'Start' 2
+Assert-True ((Invoke-Zoom @{action='agenda'}).meetings[0].key -eq $target) 'Key changed when inline Start appeared'
+$script:agendaItems = $script:agendaItems[0..3]
+$script:card[2].Name = 'Join'
+$list = Invoke-Zoom @{action='agenda'}
+Assert-True ($list.meetings[0].button -eq 'Join' -and $list.meetings[0].key -ne $target) 'Card-only Join identity'
+Assert-Rejected { Invoke-Zoom @{action='startScheduled';target=$target;confirm=$true} } 'details did not match|scheduled meeting'
+Assert-True ($script:clicks -notcontains 'Join') 'Changed action executed'
+$script:card[2].State = 1
+Assert-True ((Invoke-Zoom @{action='agenda'}).meetings.Count -eq 0) 'Disabled card action listed'
+$script:card[2].State = 0
+$script:card += Node 43 'Start'
+Assert-True ((Invoke-Zoom @{action='agenda'}).meetings.Count -eq 0) 'Ambiguous card actions listed'
+$script:card = $script:card[0..4]
+$script:card[1].Name = "$label, 1:00 - 3:00 PM"
+Assert-True ((Invoke-Zoom @{action='agenda'}).meetings.Count -eq 0) 'Wrong time listed'
+$script:card[1].Name = "$label, 1:00 - 2:00 PM"
+$script:card[2].Name = ' Start'
+$script:clicks = @()
+Assert-True ((Invoke-Zoom @{action='startScheduled';target=$target;confirm=$true}).state -eq 'preview' -and $script:clicks[-1] -eq ' Start') 'Card-only confirmed start'
+$script:agendaItems[0].Name = '(Agenda) Monday, January 4, 2021, 0 all day events'
+$script:clicks = @()
+Assert-True ((Invoke-Zoom @{action='agenda'}).meetings.Count -eq 0 -and $script:clicks -notcontains $script:agendaItems[1].Name) 'Opened a completed event'
 Write-Host 'PASS Zoom desktop accessibility replay, mode, lock, confirmation and agenda identity'

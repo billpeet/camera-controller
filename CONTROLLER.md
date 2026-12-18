@@ -74,9 +74,12 @@ present. The controller opened the meeting preview, joined muted with video off,
 both media devices on and off, changed microphone modes in both directions and ended
 the meeting. Recurring meetings, external hosts and ending a group meeting remain untested.
 
-Only meetings with an enabled Start or Join button are listed. Ambiguous or changed cards
-are rejected. Other paired operators see status changes within a few seconds while their
-Zoom tab is visible. The microphone and video may briefly show as unknown while Zoom loads
+Only meetings with an enabled Start or Join button are listed. If Zoom hides that button
+in an upcoming agenda row, the helper briefly opens the event details on the PC to check
+the title, time and available action. Loading the list never starts or joins a meeting.
+The helper rejects ambiguous or changed cards. Other paired operators see status changes
+within a few seconds while their Zoom tab is visible. The microphone and video may
+briefly show as unknown while Zoom loads
 the meeting toolbar. The remote does not control cloud recording. Check recording status
 in Zoom on the PC.
 

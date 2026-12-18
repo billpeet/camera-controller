@@ -328,7 +328,16 @@ function Get-CardItems {
 function Get-AgendaItems {
     Get-CalendarDocument 'ZPPTMainFrmWndClassEx' 'Zoom Calendar'
 }
-function Read-AgendaRows($Items) {
+function Get-AgendaKey($Meeting, $Action) {
+    # Use the same identity whether the action appears on the row or only on its card.
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $identity = "$($Meeting.date)|$($Meeting.start)|$($Meeting.end)|$Action|$($Meeting.title)"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($identity)
+        ([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-','').Substring(0,24).ToLowerInvariant()
+    } finally { $hash.Dispose() }
+}
+function Read-AgendaRows($Items, $RequestedKey) {
     $day = $null
     for ($i=0; $i -lt $Items.Count; $i++) {
         $row = $Items[$i]
@@ -339,32 +348,45 @@ function Read-AgendaRows($Items) {
             }
         }
         if ($row.Role -ne 34 -or !$row.Name) { continue }
-        # Only buttons nested in this row count. Ignore completed meetings.
+        # Only buttons nested in this row count.
         $children = @(for ($j=$i+1; $j -lt $Items.Count -and $Items[$j].Depth -gt $row.Depth; $j++) {
             $Items[$j]
         })
-        $buttons = @($children | Where-Object { $_.Role -eq 43 -and ([string]$_.Name).Trim() -in 'Start','Join' -and !($_.State -band 1) })
-        if (!$buttons.Count) { continue }
-        $button = Get-One $buttons 'row action'
-        if (!$day -or $row.Name -notmatch '^(\d{1,2}:\d{2} [AP]M) to (\d{1,2}:\d{2} [AP]M) ') { throw 'Unrecognised Zoom date or time' }
+        $buttons = @($children | Where-Object { $_.Role -eq 43 -and ([string]$_.Name).Trim() -in 'Start','Join' })
+        if ($buttons.Count -and ((Get-One $buttons 'row action').State -band 1)) { continue }
+        if (!$day -or $row.Name -notmatch '^(\d{1,2}:\d{2} [AP]M) to (\d{1,2}:\d{2} [AP]M) ') {
+            if ($buttons.Count) { throw 'Unrecognised Zoom date or time' }
+            continue
+        }
         $start,$end = $Matches[1],$Matches[2]
-        $menu = Get-One ($children | Where-Object {
+        if (!$buttons.Count) {
+            $endTime = [datetime]::ParseExact($end,'h:mm tt',[cultureinfo]::InvariantCulture)
+            if ($day.Add($endTime.TimeOfDay) -le [datetime]::Now) { continue }
+        }
+        $menus = @($children | Where-Object {
             $_.Role -eq 57 -and $_.Name -match '^More options for .+' -and $_.Name -notin 'More options for Start','More options for Join'
-        }) 'meeting title'
+        })
+        if (!$buttons.Count -and $menus.Count -ne 1) { continue }
+        $menu = Get-One $menus 'meeting title'
         $title = $menu.Name.Substring('More options for '.Length).Trim()
-        $date = $day.ToString('yyyy-MM-dd')
-        $command = $button.Name.Trim()
-        # Never use row position or the changing "In N min" text for identity.
-        $hash = [Security.Cryptography.SHA256]::Create()
-        try {
-            $bytes = [Text.Encoding]::UTF8.GetBytes("$date|$start|$end|$command|$title")
-            $key = ([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-','').Substring(0,24).ToLowerInvariant()
-        } finally { $hash.Dispose() }
-        $summary = [ordered]@{ key=$key; date=$date; start=$start; end=$end; title=$title; button=$command }
+        if (!$title) { continue }
+        $summary = [ordered]@{ date=$day.ToString('yyyy-MM-dd'); start=$start; end=$end; title=$title }
+        if ($buttons.Count) {
+            $command = $buttons[0].Name.Trim()
+        } elseif ($RequestedKey) {
+            # On confirmation only open the requested card. The caller must verify
+            # the current action, title and time again before invoking anything.
+            $command = 'Start','Join' | Where-Object { (Get-AgendaKey $summary $_) -ceq $RequestedKey }
+        } else {
+            $command = Read-CardAction $row $summary
+        }
+        if (!$command) { continue }
+        $summary.button = $command
+        $summary.key = Get-AgendaKey $summary $command
         [pscustomobject]@{ Summary=$summary; Row=$row }
     }
 }
-function Test-CardMatches($Items, $Meeting) {
+function Get-CardAction($Items, $Meeting) {
     $date = [datetime]::ParseExact($Meeting.date,'yyyy-MM-dd',[cultureinfo]::InvariantCulture)
     $prefix = $date.ToString('dddd MMMM d',[cultureinfo]::InvariantCulture)
     $start = $Meeting.start
@@ -373,8 +395,30 @@ function Test-CardMatches($Items, $Meeting) {
     }
     $expected = "$prefix, $start - $($Meeting.end)"
     $labels = @($Items | Where-Object Role -eq 41 | ForEach-Object { ([string]$_.Name).Trim() })
-    $buttons = @($Items | Where-Object { $_.Role -eq 43 -and ([string]$_.Name).Trim() -eq $Meeting.button -and !($_.State -band 1) })
-    return $labels -ccontains $Meeting.title -and $labels -contains $expected -and $buttons.Count -eq 1
+    if ($labels -cnotcontains $Meeting.title -or $labels -notcontains $expected) { return }
+    $buttons = @($Items | Where-Object { $_.Role -eq 43 -and ([string]$_.Name).Trim() -in 'Start','Join' })
+    if ($buttons.Count -eq 1 -and !($buttons[0].State -band 1)) { $buttons[0].Name.Trim() }
+}
+function Test-CardMatches($Items, $Meeting) {
+    return (Get-CardAction $Items $Meeting) -ceq $Meeting.button
+}
+function Read-CardAction($Row, $Meeting) {
+    if ((Get-Panel) -or (Get-ZoomWindows 'VideoPreviewWndClass') -or (Get-CardItems)) { throw 'Zoom is busy' }
+    $card = @()
+    $Row.Invoke()
+    try {
+        for ($attempt=0; $attempt -lt 10; $attempt++) {
+            Start-Sleep -Milliseconds 150
+            $card = @(Get-CardItems)
+            if (!$card.Count) { continue }
+            $action = Get-CardAction $card $Meeting
+            if ($action) { return $action }
+        }
+    } finally {
+        if ($card | Where-Object Name -ceq ('More options for ' + $Meeting.title)) {
+            Invoke-Control $card '^Close$'
+        }
+    }
 }
 function Invoke-Agenda($Main, $Key) {
     Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -398,7 +442,7 @@ function Invoke-Agenda($Main, $Key) {
         Start-Sleep -Milliseconds 220
     }
     if (!$loaded) { throw 'Agenda did not finish loading' }
-    $rows = @(Read-AgendaRows $items)
+    $rows = @(Read-AgendaRows $items $Key)
     if ($rows | Group-Object { $_.Summary.key } | Where-Object Count -gt 1) { throw 'Ambiguous meetings with identical times and titles' }
     if (!$Key) { return @{state='agenda'; meetings=@($rows | ForEach-Object Summary)} }
     $chosen = Get-One ($rows | Where-Object { $_.Summary.key -eq $Key }) 'scheduled meeting. Refresh the list'
