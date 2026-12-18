@@ -68,7 +68,8 @@ static class Remote
         {
             ".html" => "text/html; charset=utf-8", ".js" => "text/javascript",
             ".css" => "text/css", ".woff2" => "font/woff2", ".woff" => "font/woff",
-            ".svg" => "image/svg+xml", ".json" => "application/json", _ => null
+            ".svg" => "image/svg+xml", ".png" => "image/png",
+            ".webmanifest" => "application/manifest+json", ".json" => "application/json", _ => null
         };
         if (mime == null) return false;
         if (path.StartsWith("/_app/immutable/")) ctx.Response.Headers.CacheControl = "private,max-age=31536000,immutable";

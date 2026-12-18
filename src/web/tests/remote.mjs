@@ -27,6 +27,69 @@ async function until(f) {
 }
 let browser;
 const errors = [];
+const button=(page,name)=>page.getByRole('button',{name,exact:true});
+
+async function checkInstall(page) {
+  const manifestUrl = await page.locator('link[rel=manifest]').getAttribute('href');
+  const response = await fetch(new URL(manifestUrl, host));
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/^application\/manifest\+json/);
+  const manifest = await response.json();
+  assert.equal(manifest.display,'standalone');
+  assert.equal(manifest.start_url,'/');
+  assert.equal(manifest.scope,'/');
+  assert.equal(manifest.id,'/');
+  const sizes = manifest.icons.filter(i=>!i.purpose || i.purpose==='any').map(i=>i.sizes);
+  assert(sizes.includes('192x192') && sizes.includes('512x512'));
+  assert(manifest.icons.some(i=>i.purpose==='maskable'));
+  const apple = await page.locator('link[rel=apple-touch-icon]').getAttribute('href');
+  for (const {src,sizes} of [...manifest.icons,{src:apple,sizes:'180x180'}]) {
+    const image = await fetch(new URL(src,host));
+    assert.equal(image.headers.get('content-type'),'image/png');
+    const png = Buffer.from(await image.arrayBuffer());
+    assert.equal(png.subarray(1,4).toString(),'PNG');
+    assert.equal(png.readUInt32BE(16)+'x'+png.readUInt32BE(20),sizes);
+  }
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);
+  // Headless Chromium has no OS install dialog. Exercise the one-shot prompt and its fallback.
+  await page.evaluate(()=>{
+    const event = new Event('beforeinstallprompt',{cancelable:true});
+    event.prompt = async()=>{document.body.dataset.prompted='yes'};
+    window.dispatchEvent(event);
+    if (!event.defaultPrevented) throw Error('Installation offer was not captured');
+  });
+  await button(page,'Install app').click();
+  assert.equal(await page.locator('body').getAttribute('data-prompted'),'yes');
+  await button(page,'Install app').click();
+  await page.getByRole('dialog',{name:'Install Room Controller'}).waitFor();
+  await button(page,'Close').click();
+}
+
+async function checkOffline(page) {
+  // A second navigation loads the paired app under the newly installed worker.
+  await page.reload();
+  await button(page,'Activate').waitFor();
+  assert(await page.evaluate(()=>!!navigator.serviceWorker.controller));
+  await page.context().setOffline(true);
+  try {
+    assert.equal(await page.evaluate(()=>fetch('/api/zoom').then(()=>true,()=>false)),false);
+    const fallback = await page.reload();
+    assert(fallback.fromServiceWorker());
+    await page.getByText('Room Controller is offline').waitFor();
+    assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await page.getByRole('link',{name:'Try again'}).click();
+  await button(page,'Activate').waitFor();
+  await button(page,'Device settings').click();
+  await button(page,'Install app').waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  await button(page,'Install app').waitFor({state:'hidden'});
+  await button(page,'Close').click();
+  console.log('PASS manifest, launcher icons, installation, offline launch and paired recovery');
+}
+
 async function pair(page, remember) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', e => {console.log(e.message);errors.push(e.message)});
@@ -38,6 +101,7 @@ async function pair(page, remember) {
   const code = await digits.textContent();
   assert.match(code,/^\d{6}$/);
   if(remember) {
+    await checkInstall(page);
     await page.screenshot({path:'../../artifacts/pair.png'});
     await page.getByRole('checkbox').check();
   }
@@ -56,12 +120,16 @@ async function pair(page, remember) {
 try {
   await until(async()=>{try{return (await api('/health')).ok}catch{return false}});
   assert.equal((await fetch(host+'/health')).status,401);
-  const button=(page,name)=>page.getByRole('button',{name,exact:true});
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH, headless:true});
   const desktop=await browser.newPage({viewport:{width:1366,height:850}});
   const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  await phone.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
   await pair(desktop,true);
+  await checkOffline(desktop);
   await pair(phone,false);
+  await button(phone,'Device settings').tap();
+  assert.equal(await button(phone,'Install app').count(),0);
+  await button(phone,'Close').tap();
   // Exercise the real paired API first, then display representative scheduler reports.
   await button(desktop,'Device settings').click();
   await button(desktop,'Updates').click();

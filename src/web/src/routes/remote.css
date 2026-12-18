@@ -10,7 +10,7 @@
   background:var(--bg); color:var(--ink);font:500 15px/1.5 Manrope,system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
 }
-body{min-width:310px;margin:0}
+body{min-width:310px;margin:0;padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
 button,summary,input[type=range]{touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
 button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:40px;border-radius:10px;user-select:none;font-size:14px;font-weight:700;letter-spacing:-.12px;transition:background-color .14s,color .14s,border-color .14s,box-shadow .14s}
 button:disabled,input:disabled{cursor:default;color:#87909d}
@@ -20,7 +20,9 @@ button svg,h2 svg{flex-shrink:0}
 h1{font-size:clamp(27px,3vw,34px);font-weight:720;letter-spacing:-1.2px;line-height:1.2}
 h2{font-weight:730;font-size:18px;letter-spacing:-.54px;display:flex;align-items:center;gap:10px}
 h2 svg{color:#b0bac7;width:20px;height:20px}
-header{border-bottom:1px solid #22272d;background:#101317}
+header{border-bottom:1px solid #22272d;background:#101317;padding-top:env(safe-area-inset-top)}
+.install{color:var(--mint);padding:0 8px;font-size:13px;gap:6px}
+.install:hover{background:#76efd010}
 .bar,.desk{width:min(1080px,94%);margin-inline:auto}
 .bar{height:62px;position:relative}
 .switcher{display:flex;gap:3px;padding:3px;border-radius:13px;background:#090c0f;border:1px solid #2a3037}

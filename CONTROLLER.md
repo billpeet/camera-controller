@@ -2,6 +2,29 @@
 
 The Windows service controls one Logitech Rally and hosts the SvelteKit remote, WebRTC and MJPEG previews, REST API and SignalR hub.
 
+## Install Room Controller as a web app
+
+Open the remote in a regular browser window using a trusted HTTPS address. The
+Tailscale Serve URL is a good choice if configured. On the LAN the certificate
+must be trusted and match the address. Bypassing a certificate warning can
+prevent installation.
+
+Choose **Install app** on the pairing screen or under **Device settings** (…)
+if already paired. When the browser offers an install prompt, confirm it.
+You can also install directly from the browser.
+
+- **Android** — In Chrome, select **⋮ → Add to Home screen → Install**.
+- **iPhone or iPad** — In Safari, select **Share → Add to Home Screen**. Leave **Open as Web App** on if shown, then tap **Add**.
+- **Windows or Linux** — In Chrome or Edge, select the install icon in the address bar.
+- **Mac** — Use Chrome or Edge as above, or select **File → Add to Dock** in Safari.
+
+Launch **Room Controller** from the new icon. If the app has separate browser
+storage, pair it using the code shown inside the app. The icon opens the same
+address each time, so keep Tailscale connected when using a Tailscale URL.
+If the PC is unreachable after a successful first visit, the app offers **Try
+again**. The service worker never saves camera feeds, meeting details or pairing
+codes and never queues commands. Reopen the app to load a controller update.
+
 ## Pair a browser
 
 1. Open `https://<camera-ip>:52742/` on the private LAN or the HTTPS address shown by `tailscale serve status` if configured. For the self-signed LAN certificate, verify its SHA-256 fingerprint against `Get-FileHash 'C:\Program Files\CameraController\server.cer'` on the camera PC before trusting it. Pair separately for each hostname.

@@ -3,7 +3,7 @@
   import {
     ArrowLeft, ArrowUp, Camera, Check, ChevronRight, CircleAlert, Crosshair, Download, House, Keyboard, Video,
     LoaderCircle, LogOut, Maximize, Minimize, Minus, MoreHorizontal, MoveHorizontal,
-    MoveVertical, Pencil, Power, Save, Scan, Square, X, ZoomIn, Plus
+    MoveVertical, MonitorDown, Pencil, Power, Save, Scan, Square, X, ZoomIn, Plus
   } from '@lucide/svelte';
   import Pair from '$lib/Pair.svelte';
   import Preview from '$lib/Preview.svelte';
@@ -28,7 +28,10 @@
   let camera = $derived(remote.camera);
   let position = $derived(camera?.position);
   let range = $derived(position?.range ?? { min:100, max:1500, step:1, default:100 });
-  let modal = $state<'keys' | 'menu' | 'updates' | 'edit' | 'save' | 'signout'>('menu');
+  let modal = $state<'keys' | 'menu' | 'updates' | 'install' | 'edit' | 'save' | 'signout'>('menu');
+  let installed = $state(false);
+  let installPrompt: (Event & { prompt(): Promise<void> }) | undefined;
+  let installButton = $state<HTMLButtonElement>();
   let updateButton = $state<HTMLButtonElement>();
   let backButton = $state<HTMLButtonElement>();
   let dialog: HTMLDialogElement;
@@ -52,8 +55,23 @@
   const angle = (n?: number | null) => remote.active && n != null ? (n > 0 ? '+' : '') + n + '°' : '—';
 
   onMount(() => {
+    installed = matchMedia('(display-mode: standalone)').matches ||
+      !!(navigator as Navigator & { standalone?: boolean }).standalone;
+    function offerInstall(event: Event) {
+      event.preventDefault();
+      installPrompt = event as typeof installPrompt;
+    }
+    function appInstalled() {
+      installed = true;
+      installPrompt = undefined;
+      if (modal === 'install') dialog.close();
+    }
+    window.addEventListener('beforeinstallprompt', offerInstall);
+    window.addEventListener('appinstalled', appInstalled);
     void remote.connect();
     return () => {
+      window.removeEventListener('beforeinstallprompt', offerInstall);
+      window.removeEventListener('appinstalled', appInstalled);
       abortInput();
       clearTimeout(recalling);
       remote.close();
@@ -128,18 +146,31 @@
     if (remote.active) await remote.action('Release');
     else await remote.action('Activate');
   }
+  async function install() {
+    abortInput();
+    if (installPrompt) {
+      const event = installPrompt;
+      installPrompt = undefined;
+      try {
+        await event.prompt();
+        return;
+      } catch { /* The browser can withdraw its offer. Show manual steps instead. */ }
+    }
+    await show('install');
+  }
   async function show(view: typeof modal, number = slot) {
     abortInput();
     slot = number;
     modalError = '';
     if (view === 'edit') label = remote.labels[number - 1] || '';
-    const returning = modal === 'updates' && view === 'menu';
+    const previous = modal;
     modal = view;
     await tick();
     if (!dialog.open) dialog.showModal();
     if (view === 'edit') editor?.focus();
-    if (view === 'updates') backButton?.focus();
-    if (returning) updateButton?.focus();
+    if (view === 'updates' || view === 'install') backButton?.focus();
+    if (view === 'menu' && previous === 'updates') updateButton?.focus();
+    if (view === 'menu' && previous === 'install') installButton?.focus();
   }
   async function confirm() {
     if (saving) return;
@@ -197,7 +228,9 @@
 <header>
   <div class="bar flex items-center justify-between">
     <div class="brand flex items-center gap-2.5"><img src="/mark.svg" width="32" height="32" alt=""/>Room Controller</div>
-    {#if remote.link !== 'unpaired' && remote.link !== 'checking'}
+    {#if remote.link === 'unpaired'}
+      {#if !installed}<button class="install" onclick={install}><MonitorDown size={18}/>Install app</button>{/if}
+    {:else if remote.link !== 'checking'}
       <nav class="switcher" aria-label="Room controls">
         <button aria-pressed={!zoomPage} onclick={()=>zoomPage=false}><Camera size={17}/>Camera</button>
         <button aria-pressed={zoomPage} onclick={()=>zoomPage=true}><Video size={18}/>Zoom</button>
@@ -319,14 +352,15 @@
 {#if remote.notice}<div role="status" class="notice" class:failure={remote.error}>{remote.notice}</div>{/if}
 
 <dialog bind:this={dialog} aria-labelledby="dialog-title" oncancel={e=>{if(saving)e.preventDefault()}}
-  onclose={() => {if (modal === 'updates') modal = 'menu';}}>
+  onclose={() => {if (modal === 'updates' || modal === 'install') modal = 'menu';}}>
   <div class="heading">
-    {#if modal === 'updates'}
+    {#if modal === 'updates' || (modal === 'install' && remote.link !== 'unpaired')}
       <button class="icon back" aria-label="Back to device settings" bind:this={backButton} onclick={()=>show('menu')}><ArrowLeft size={19}/></button>
     {/if}
     <h2 id="dialog-title" class="grow">
       {modal === 'keys' ? 'Keyboard shortcuts' : modal === 'menu' ? 'Device settings' : modal === 'updates' ? 'Updates' :
-        modal === 'edit' ? 'Edit preset '+slot : modal === 'save' ? 'Overwrite preset '+slot+'?' : 'Unpair this device?'}
+        modal === 'install' ? 'Install Room Controller' : modal === 'edit' ? 'Edit preset '+slot :
+        modal === 'save' ? 'Overwrite preset '+slot+'?' : 'Unpair this device?'}
     </h2>
     <button class="icon" aria-label="Close" disabled={saving} onclick={()=>dialog.close()}><X size={20}/></button>
   </div>
@@ -336,11 +370,19 @@
     {/each}
   {:else if modal === 'updates'}
     <Updates/>
+  {:else if modal === 'install'}
+    <p><strong>Android</strong><br/>In Chrome, open the menu and choose <strong>Add to Home screen</strong>, then <strong>Install</strong>.</p>
+    <p><strong>iPhone or iPad</strong><br/>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. Keep <strong>Open as Web App</strong> on if offered.</p>
+    <p><strong>Computer</strong><br/>Use the install icon in the address bar in Chrome or Edge.</p>
+    <p>If installation is unavailable, use a trusted HTTPS address such as the Tailscale URL. The app needs a connection to the camera PC and may ask you to pair again.</p>
   {:else if modal === 'menu'}
     <p>{camera?.name || 'Camera Controller'}</p>
     <p class="mono">{camera?.id || 'Connecting…'}</p>
     <p>All paired devices can view live video while the camera is active. Hiding preview affects only this screen. The camera returns to standby after 60 seconds without a control command.</p>
     <p>When Zoom control is enabled, paired devices can see the agenda, start and end meetings, and control the microphone and video.</p>
+    {#if !installed}
+      <button class="menuitem" bind:this={installButton} onclick={install}><MonitorDown size={18}/>Install app<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
+    {/if}
     <button class="menuitem" bind:this={updateButton} onclick={()=>show('updates')}><Download size={18}/>Updates<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
     {#if !zoomPage}<button class="menuitem" onclick={()=>show('keys')}><Keyboard size={18}/>Keyboard shortcuts</button>{/if}
     <button class="menuitem danger" onclick={()=>show('signout')}><LogOut size={17}/>Unpair this device</button>
