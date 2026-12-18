@@ -15,6 +15,20 @@ static async Task Wait(Func<bool> condition, string test, int timeout = 4500)
     Console.WriteLine("PASS " + test);
 }
 
+// Replay both orderings of the Windows failure callback relative to StartAsync.
+foreach (var early in new[] { true, false })
+{
+    var startup = new CaptureStartup();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+    if (early) startup.CaptureFailed(0xC00D3704);
+    var wait = startup.WaitAsync(Windows.Media.Capture.Frames.MediaFrameReaderStartStatus.Success, deadline.Token);
+    if (!early) startup.CaptureFailed(0xC00D3704);
+    startup.FrameArrived();
+    try { await wait; throw new Exception("Failed camera started"); }
+    catch (System.Runtime.InteropServices.COMException e) when (e.HResult == unchecked((int)0xC00D3704)) { }
+}
+Console.WriteLine("PASS Windows capture failure before and after reader start");
+
 // Use an isolated pipe and a fake toolbar to exercise the Windows PowerShell boundary.
 var pipeName = "ZoomTest" + Guid.NewGuid().ToString("N");
 var script = Path.GetFullPath("../../../../../ZoomDesktop.ps1", AppContext.BaseDirectory);
@@ -143,7 +157,19 @@ if (!await zoom.ReserveUpdate(default) ||
     (await worker.Submit(new("activate"))).Status != 409)
     throw new Exception("Activation was not excluded during update preparation");
 clock.Advance(46);
+// The Windows frame server can reject a shared stream while PTZ still responds.
+driver.ActivationFailure = new System.Runtime.InteropServices.COMException("Capture failed", unchecked((int)0xC00D3704));
+var blocked = await worker.Submit(new("activate"));
+if (blocked.Status != 409 || !blocked.Message.Contains("Zoom") || !worker.State.Connected ||
+    worker.State.Active || worker.Preview != null || (await worker.Submit(new("home"))).Status != 409)
+    throw new Exception($"Shared capture conflict misreported: {blocked}");
+driver.ActivationFailure = new TaskCanceledException();
+var timedOut = await worker.Submit(new("activate"));
+if (timedOut.Status != 504 || !timedOut.Message.Contains("timed out") || !worker.State.Connected || worker.State.Active)
+    throw new Exception($"Camera startup timeout misreported: {timedOut}");
+driver.ActivationFailure = null;
 await Send(new("activate"));
+Console.WriteLine("PASS camera sharing conflict, startup timeout and successful retry");
 clock.Advance(310);
 if (worker.ReadyForUpdate(true)) throw new Exception("Active camera allowed an update");
 await Send(new("release"));
@@ -181,7 +207,12 @@ sealed class UnreliableDriver : IDriver
     public volatile bool Stopped;
     public volatile int Homes;
     public bool Active { get; private set; }
-    public void Activate(Camera camera) => Active = true;
+    public Exception? ActivationFailure;
+    public void Activate(Camera camera)
+    {
+        if (ActivationFailure != null) throw ActivationFailure;
+        Active = true;
+    }
     public void Release() => Active = false;
     public IReadOnlyList<Camera> Discover() => Connected ? [new Camera("Test Rally", "test")] : [];
     public Reading Read(Camera camera) => new(1, 1, 500, new(100, 1500, 1, 100), true);

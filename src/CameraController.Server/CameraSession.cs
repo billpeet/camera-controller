@@ -6,17 +6,53 @@ using Windows.Media.MediaProperties;
 
 namespace CameraController.Server;
 
+// MediaCapture.Failed can arrive before StartAsync returns Success. Keep the
+// original failure even if the reader never produces a FrameArrived event.
+sealed class CaptureStartup
+{
+    readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    Exception? failure;
+    public bool Failed => Volatile.Read(ref failure) != null;
+
+    public void FrameArrived() => ready.TrySetResult();
+
+    public void CaptureFailed(uint code) => Fail(
+        new System.Runtime.InteropServices.COMException("Windows camera capture failed.", unchecked((int)code)));
+
+    public void Fail(Exception error)
+    {
+        Interlocked.CompareExchange(ref failure, error, null);
+        ready.TrySetResult();
+    }
+
+    void ThrowIfFailed()
+    {
+        if (Volatile.Read(ref failure) is { } error) throw error;
+    }
+
+    public async Task WaitAsync(MediaFrameReaderStartStatus result, CancellationToken token)
+    {
+        ThrowIfFailed();
+        if (result != MediaFrameReaderStartStatus.Success) throw new InvalidOperationException($"Camera activation failed: {result}");
+        await ready.Task.WaitAsync(token);
+        ThrowIfFailed();
+        // Leave time for the lens to come out of its parked position.
+        await Task.Delay(1500, token);
+        ThrowIfFailed();
+    }
+}
+
 // An idle Rally parks and can acknowledge controls without applying them.
 // Hold a shared stream only while an operator has explicitly activated it.
 sealed class CameraSession(ILogger logger) : IDisposable
 {
     public PreviewFeed Preview { get; } = new(logger);
     readonly MediaCapture capture = new();
-    readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly CaptureStartup startup = new();
     MediaFrameReader? reader;
     long lastFrame;
 
-    public bool Live => Environment.TickCount64 - Interlocked.Read(ref lastFrame) < 6000;
+    public bool Live => !startup.Failed && Environment.TickCount64 - Interlocked.Read(ref lastFrame) < 6000;
 
     public static async Task<CameraSession> Open(Camera camera, ILogger logger)
     {
@@ -39,6 +75,7 @@ sealed class CameraSession(ILogger logger) : IDisposable
         var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture).AsTask(token);
         var input = devices.SingleOrDefault(d => d.Id.Equals(camera.Path, StringComparison.OrdinalIgnoreCase))
             ?? devices.Single(d => d.Id.Split("#{")[0].Equals(camera.Path.Split("#{")[0], StringComparison.OrdinalIgnoreCase));
+        capture.Failed += OnFailed;
         await capture.InitializeAsync(new MediaCaptureInitializationSettings
         {
             VideoDeviceId = input.Id,
@@ -51,11 +88,10 @@ sealed class CameraSession(ILogger logger) : IDisposable
         reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
         reader.FrameArrived += OnFrame;
         var result = await reader.StartAsync().AsTask(token);
-        if (result != MediaFrameReaderStartStatus.Success) throw new InvalidOperationException($"Camera activation failed: {result}");
-        await ready.Task.WaitAsync(token);
-        // Leave time for the lens to come out of its parked position.
-        await Task.Delay(1500, token);
+        await startup.WaitAsync(result, token);
     }
+
+    void OnFailed(MediaCapture sender, MediaCaptureFailedEventArgs args) => startup.CaptureFailed(args.Code);
 
     void OnFrame(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
     {
@@ -64,14 +100,18 @@ sealed class CameraSession(ILogger logger) : IDisposable
             using var frame = sender.TryAcquireLatestFrame();
             if (frame == null) return;
             Interlocked.Exchange(ref lastFrame, Environment.TickCount64);
-            ready.TrySetResult();
+            startup.FrameArrived();
             Preview.Offer(() => frame.VideoMediaFrame?.SoftwareBitmap);
         }
-        catch (Exception e) { ready.TrySetException(e); }
+        catch (Exception e)
+        {
+            if (Interlocked.Read(ref lastFrame) == 0) startup.Fail(e);
+        }
     }
 
     public void Dispose()
     {
+        capture.Failed -= OnFailed;
         Preview.Dispose();
         try
         {

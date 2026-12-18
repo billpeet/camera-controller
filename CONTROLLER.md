@@ -109,6 +109,21 @@ Use the eye button to hide or show video on this browser. Background tabs stop r
 
 The service opens one shared read-only camera session and encodes each format only when viewers need it. Another app can keep the Rally running independently. There is no audio capture, recording, public STUN server or TURN relay.
 
+### Sharing the Rally with Zoom on Windows
+
+If the remote works before a meeting but cannot activate while Zoom video is on,
+search Zoom Workplace settings for **Video capturing method** and select **Media
+Foundation**. Leave the rendering and screen capture settings unchanged.
+
+When a brief interruption is acceptable, stop your video in Zoom, choose **Activate**
+on the remote's Camera tab, wait for **Live**, then start video in Zoom again. This
+lets the controller open a shared Windows stream first. You can also activate the
+remote before starting Zoom video at the beginning of a meeting.
+
+Windows can report `0xC00D3704` when it lacks resources for a second stream.
+Earlier controller builds may show `0x8013153B` after waiting for a frame that
+never arrives. The controller never stops Zoom video automatically to resolve this.
+
 ## Using the installed service
 
 Open administrator PowerShell on the camera PC. The helper reads the token from the protected installation folder and checks the exact server certificate. These examples use the default HTTPS port 52742.
