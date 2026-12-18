@@ -71,7 +71,7 @@
       <img src="/rally.svg" width="222" height="146" alt=""/>
     </div>
     <h1>Pair this device</h1>
-    <p>Open <strong>Camera Pairing</strong> on the camera PC’s desktop and enter this code.</p>
+    <p>Open <strong>Camera Pairing</strong> on the camera PC’s desktop and enter this code. Pairing grants camera access and, if enabled, control of Zoom meetings.</p>
     {#if error}
       <p class="failure" role="alert">{error}</p>
       <button class="primary" onclick={start}><RefreshCw size={17}/>Get a new code</button>

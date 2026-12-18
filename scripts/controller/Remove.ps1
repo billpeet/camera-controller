@@ -11,6 +11,9 @@ if ((Test-Path -LiteralPath $data) -and ((Get-Item -LiteralPath $data -Force).At
 foreach ($path in @($root,$private)) {
     if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected directory link.' }
 }
+if ((Test-Path -LiteralPath "$root\ZoomDesktop.ps1") -or (Test-Path -LiteralPath "$private\zoom.sid")) {
+    & (Join-Path $PSScriptRoot 'Configure-Zoom.ps1') -Disable
+}
 & (Join-Path $PSScriptRoot 'Configure-Updates.ps1') -Remove
 Get-NetFirewallRule -Name 'CameraController-HTTPS','CameraController-WebRTC-LAN','CameraController-WebRTC-Tailscale' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 Stop-Service -Name CameraController

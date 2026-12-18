@@ -15,6 +15,33 @@ static async Task Wait(Func<bool> condition, string test, int timeout = 4500)
     Console.WriteLine("PASS " + test);
 }
 
+// Use an isolated pipe and a fake toolbar to exercise the Windows PowerShell boundary.
+var pipeName = "ZoomTest" + Guid.NewGuid().ToString("N");
+var script = Path.GetFullPath("../../../../../ZoomDesktop.ps1", AppContext.BaseDirectory);
+using (var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+{
+    FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+    ArgumentList = { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, pipeName },
+    RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true
+})!)
+{
+    try
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        if (await helper.StandardOutput.ReadLineAsync(timeout.Token) != "Ready") throw new Exception("Zoom test pipe failed");
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var status = await Zoom.Exchange(pipeName, user.User!, new("status"), timeout.Token);
+        if (status is not { State: "meeting", Participants: 12, Profile: "Singing", Mic: "live" })
+            throw new Exception("Invalid desktop response");
+        var stale = await Zoom.Exchange(pipeName, user.User!, new("end", new string('f',24), true), timeout.Token);
+        if (stale.State != "error") throw new Exception("Accepted stale Zoom command");
+        await helper.WaitForExitAsync(timeout.Token);
+        if (helper.ExitCode != 0) throw new Exception("Zoom test helper failed");
+        Console.WriteLine("PASS Zoom named pipe ownership, desktop status and stale target");
+    }
+    finally { if (!helper.HasExited) helper.Kill(); }
+}
+
 var reports = Directory.CreateTempSubdirectory();
 try
 {
@@ -104,7 +131,16 @@ await Wait(() => worker.State.Connected, "Discovery");
 clock.Advance(299);
 if (worker.ReadyForUpdate(true)) throw new Exception("Early reservation");
 clock.Advance(1);
-if (!worker.ReadyForUpdate(true) || (await worker.Submit(new("activate"))).Status != 409)
+var zoom = new Zoom(true, worker);
+var home = await zoom.Dispatch(new("status"), default);
+var preview = await zoom.Dispatch(new("startInstant", home.Session, true), default);
+if (preview.State != "preview" || await zoom.ReserveUpdate(default)) throw new Exception("Update during Zoom preview");
+var live = await zoom.Dispatch(new("confirmStart", preview.Session, true), default);
+if (live.State != "meeting" || await zoom.ReserveUpdate(default)) throw new Exception("Update during Zoom meeting");
+var ended = await zoom.Dispatch(new("end", live.Session, true), default);
+if (!await zoom.ReserveUpdate(default) ||
+    (await zoom.Dispatch(new("startInstant", ended.Session, true), default)).State != "busy" ||
+    (await worker.Submit(new("activate"))).Status != 409)
     throw new Exception("Activation was not excluded during update preparation");
 clock.Advance(46);
 await Send(new("activate"));

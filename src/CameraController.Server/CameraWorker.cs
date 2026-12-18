@@ -49,6 +49,7 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     long? preparing;
 
     bool Preparing => preparing is long start && time.GetElapsedTime(start) < TimeSpan.FromSeconds(45);
+    public bool UpdateReserved { get { lock (gate) return Preparing; } }
 
     // Reserve standby under the same lock that admits commands. A crashed
     // updater cannot block camera use indefinitely.

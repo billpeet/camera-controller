@@ -7,6 +7,13 @@ The Windows 11 service hosts the remote and works before anyone signs in.
 Pan, tilt, zoom, save presets and watch live video while sharing the
 camera with meeting apps. Video uses WebRTC with MJPEG fallback.
 
+Version 1.3.0 adds an optional [Zoom Workplace remote](CONTROLLER.md#zoom-workplace)
+beside the camera controls. Paired browsers can select a scheduled meeting,
+control audio and video, switch between Speaking and Singing, and end a meeting.
+Zoom control requires an unlocked Windows desktop. An administrator must enable
+the helper separately, including after an automatic upgrade. Enabling it grants
+Zoom access to all paired browsers and bearer token holders.
+
 ## Getting started
 
 1. Download the [latest Windows x64 release](https://github.com/billpeet/camera-controller/releases/latest) and [verify the signed package](RELEASING.md#verify-a-download).
@@ -22,6 +29,7 @@ for redistribution and use restrictions.
 Starting with v1.1.0, administrators can [enable unattended updates](CONTROLLER.md#automatic-updates)
 from a verified release. The PC checks GitHub at startup and every 15 minutes.
 Updates wait for five minutes of camera standby and a closed pairing app.
+When the Zoom helper detects a meeting or preview, updates wait for it to finish.
 The updater verifies the signed package and rolls back if startup checks fail.
 
 Open **Device settings → Updates** in the paired remote to see the installed
@@ -52,6 +60,8 @@ exercises REST, MJPEG and SignalR against a simulated camera, and creates
 `CAMERA_TOKEN` to a random string of at least 32 characters and run
 `CameraController.Server.exe --simulate`. Simulation listens on loopback
 HTTP port 52743 and shows moving colour bars without opening a physical camera.
+The Zoom tab uses a simulated calendar and meeting shared by all test browsers.
+It never opens Zoom or contacts the installed desktop helper.
 
 For UI development, run `pnpm dev` from `src/web` with the simulator running.
 The dev server proxies API calls and WebSockets to the simulator. Run

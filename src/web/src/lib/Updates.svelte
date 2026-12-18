@@ -29,7 +29,7 @@
           text: info.automatic ? 'The controller checks for updates every 15 minutes.' : 'The last check found no newer stable release.' };
       case 'WaitingForIdle':
         return { icon: Clock3, tone: 'pending', title: 'Waiting for standby',
-          text: 'Close Camera Pairing and leave the camera in standby for five minutes. The update can install at the next check.' };
+          text: 'Updates wait for Camera Pairing to close, five minutes of standby and any detected Zoom meeting or preview to finish.' };
       case 'Downloading':
         return { icon: Download, tone: 'good', title: 'Downloading update', text: 'The controller will verify the download before installing it.' };
       case 'Installing':

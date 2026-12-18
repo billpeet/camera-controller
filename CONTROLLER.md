@@ -17,6 +17,85 @@ If the code expires, select **Get a new code**. Refreshing the page starts a sep
 
 Pairing grants access to live video and camera control, including overwriting presets. The cookie is HttpOnly and SameSite Strict. The session lasts up to 12 hours by default, or 30 days if remembered. Choose **Unpair this device** under device settings to sign out on this browser. Neither the browser nor Camera Pairing needs the administrator token.
 
+## Zoom Workplace
+
+Zoom control is optional and disabled by default. **Every paired browser, including previously
+approved devices, and every bearer token holder gains access to the agenda, audio, video and
+meeting controls when you enable it.** A user signed in to the PC can approve more devices.
+Only enable this feature if all those users and devices should be able to start and end meetings.
+
+The camera service still works before Windows sign-in. Zoom control needs a signed-in,
+unlocked Windows desktop running the English Zoom Workplace client. The helper uses
+Windows accessibility controls from Zoom Workplace 7.2.5 and the 12-hour English agenda.
+It does not store Zoom credentials or require Zoom Rooms. Client updates, prompts,
+minimised windows and alternate layouts can make controls unavailable.
+
+### Enable or disable the helper
+
+Install or update the service from a package containing both Zoom scripts. From that
+extracted package, run the following in an elevated PowerShell window with the
+intended Zoom user signed in to the console.
+
+```powershell
+.\Configure-Zoom.ps1
+```
+
+Use `-User 'DOMAIN\username'` to explicitly select a different account. The script installs
+a limited, interactive **CameraController Zoom** task at logon and starts it immediately.
+It runs Windows PowerShell 5.1 as the selected user. A local named pipe connects the
+helper to the service. No additional network ports are opened. Sign in to Zoom on the PC.
+
+Run `.\Configure-Zoom.ps1 -Disable` from the package to remove the task and helper.
+This leaves Zoom and the camera service running. Automatic updates preserve the helper.
+Re-run the configuration script from a newer verified package to upgrade the helper.
+
+### Operate a meeting
+
+1. Choose **Zoom** in the paired remote. This pauses the camera preview on this browser.
+   **Camera** returns to the existing controls. Camera standby and Zoom video are independent.
+2. Select **Load meetings** to open the Meetings tab on the PC and read its loaded agenda.
+   Review the title and time in the PC’s time zone. Select **Start** or **Join**, then confirm.
+   The helper rechecks the calendar row and event card before pressing the button.
+   **New meeting** appears when Zoom exposes that action on its Home tab.
+3. **Zoom may start cloud recording automatically.** Zoom settings can also enable audio
+   and video immediately. When Zoom shows a preview, **Continue muted** checks that
+   the microphone and video are off before accepting it. Handle any other prompts on the PC.
+4. Use the microphone and video buttons to change the local participant’s media.
+   **Speaking** selects Noise removal. **Singing** selects Original sound for musicians.
+   Enable that option in Zoom audio settings first. Switch back to Speaking afterwards.
+   While muted, Zoom may hide the active mode. Use the refresh button to check the audio
+   menu. A last verified mode is historical and may have changed on the desktop.
+5. Hosts can choose **End** and confirm **End for everyone**. If a command is unconfirmed,
+   check the PC before retrying. Closing a browser leaves the meeting running.
+
+This integration is experimental. Validate it with a private test meeting before use.
+A live test with Zoom Workplace 7.2.5 verified a scheduled meeting with only the host
+present. The controller opened the meeting preview, joined muted with video off, switched
+both media devices on and off, changed microphone modes in both directions and ended
+the meeting. Recurring meetings, external hosts and ending a group meeting remain untested.
+
+Only meetings with an enabled Start or Join button are listed. Ambiguous or changed cards
+are rejected. Other paired operators see status changes within a few seconds while their
+Zoom tab is visible. The microphone and video may briefly show as unknown while Zoom loads
+the meeting toolbar. The remote does not control cloud recording. Check recording status
+in Zoom on the PC.
+
+### Zoom API
+
+Authenticated `GET /api/zoom` returns the desktop or meeting state. Send JSON to
+`POST /api/zoom` with an `action` and the fields below. Use the latest response identifiers.
+They refer to observed Zoom windows or calendar entries and are unrelated to Zoom invite IDs.
+
+| Action | Required fields |
+| --- | --- |
+| `open`, `agenda` | None |
+| `startScheduled` | `target` from the agenda row’s `key`, `confirm: true` |
+| `startInstant`, `confirmStart`, `end` | `target` from the current `session`, `confirm: true` |
+| `mute`, `unmute`, `videoOn`, `videoOff`, `speaking`, `singing`, `readMode` | `target` from the meeting’s `session` |
+
+Check the returned state before assuming success. HTTP 409 indicates a busy helper,
+a stale target or an action that Zoom did not confirm. Never automatically retry a start or end.
+
 ## Live preview
 
 **Activate** makes live video available to every paired browser and authorised API client. The **Live** badge appears after the browser decodes a frame. The lower-left label shows the transport and resolution. The full image fits inside the preview, including when another application changes the camera format.
@@ -181,8 +260,10 @@ The task verifies the stable manifest with its embedded key. Only a higher versi
 be installed. The updater checks the ZIP size and SHA-256 before extracting any files.
 
 The service must have been in standby without commands for five minutes, and Camera
-Pairing must be closed. This measures controller activity. It cannot detect a meeting
-in another app. A final reservation blocks camera commands until the restart or for
+Pairing must be closed. An available, unlocked helper also defers the update when
+it detects an active Zoom meeting or preview. Meetings in other apps, on a locked
+desktop or without a working helper may go undetected. A final reservation blocks
+camera and Zoom commands until the restart or for
 up to 45 seconds if the updater exits early. Credentials, certificates, pairing keys,
 preset labels, firewall rules and network settings stay in place.
 

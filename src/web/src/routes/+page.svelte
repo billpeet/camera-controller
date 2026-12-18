@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import {
-    ArrowLeft, ArrowUp, Check, ChevronRight, CircleAlert, Crosshair, Download, House, Keyboard,
+    ArrowLeft, ArrowUp, Camera, Check, ChevronRight, CircleAlert, Crosshair, Download, House, Keyboard, Video,
     LoaderCircle, LogOut, Maximize, Minimize, Minus, MoreHorizontal, MoveHorizontal,
     MoveVertical, Pencil, Power, Save, Scan, Square, X, ZoomIn, Plus
   } from '@lucide/svelte';
   import Pair from '$lib/Pair.svelte';
   import Preview from '$lib/Preview.svelte';
   import Updates from '$lib/Updates.svelte';
+  import ZoomRemote from '$lib/ZoomRemote.svelte';
   import { Remote } from '$lib/remote.svelte';
   import { Motion } from '$lib/motion.svelte';
   import './remote.css';
@@ -38,6 +39,7 @@
   let editing = $state(false);
   let saving = $state(false);
   let fullscreen = $state(false);
+  let zoomPage = $state(false);
   let recalled = $state(0);
   let recalling: ReturnType<typeof setTimeout>;
   let draft = $state<number>();
@@ -59,7 +61,8 @@
   });
 
   $effect(() => {
-    if (!remote.active) abortInput();
+    if (!remote.active || zoomPage) abortInput();
+    if (remote.link === 'unpaired') zoomPage = false;
     if (remote.link === 'unpaired' && modal === 'updates') dialog.close();
   });
 
@@ -160,7 +163,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (dialog?.open || remote.link !== 'online' || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (zoomPage || dialog?.open || remote.link !== 'online' || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
     if (e.key === '?') { void show('keys'); return; }
     if (e.key === 'Escape') {
@@ -185,7 +188,7 @@
   }
 </script>
 
-<svelte:head><title>Camera Controller</title></svelte:head>
+<svelte:head><title>{zoomPage ? 'Zoom' : 'Camera'} · Room Controller</title></svelte:head>
 <svelte:window onkeydown={keydown} onkeyup={e => motion.end(e.key, true)}
   onblur={abortInput} onpagehide={abortInput} />
 <svelte:document onvisibilitychange={() => {if (document.hidden) abortInput();}}
@@ -193,11 +196,15 @@
 
 <header>
   <div class="bar flex items-center justify-between">
-    <div class="brand flex items-center gap-2.5"><img src="/mark.svg" width="32" height="32" alt=""/>Camera Controller</div>
+    <div class="brand flex items-center gap-2.5"><img src="/mark.svg" width="32" height="32" alt=""/>Room Controller</div>
     {#if remote.link !== 'unpaired' && remote.link !== 'checking'}
+      <nav class="switcher" aria-label="Room controls">
+        <button aria-pressed={!zoomPage} onclick={()=>zoomPage=false}><Camera size={17}/>Camera</button>
+        <button aria-pressed={zoomPage} onclick={()=>zoomPage=true}><Video size={18}/>Zoom</button>
+      </nav>
       <nav class="flex items-center gap-1" aria-label="Remote options">
         {#if remote.simulation}<span class="sim">Simulator</span>{/if}
-        <button class="icon shortcut" title="Shortcuts (?)" onclick={() => show('keys')}><Keyboard size={19}/><span>Shortcuts</span></button>
+        {#if !zoomPage}<button class="icon shortcut" title="Shortcuts (?)" onclick={() => show('keys')}><Keyboard size={19}/><span>Shortcuts</span></button>{/if}
         {#if typeof document !== 'undefined' && document.fullscreenEnabled}
           <button class="icon" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onclick={toggleFullscreen}>
             {#if fullscreen}<Minimize size={19}/>{:else}<Maximize size={19}/>{/if}
@@ -216,7 +223,8 @@
     {remote.link === 'offline' ? 'Connection lost. Retrying…' : 'Connecting…'}
   </main>
 {:else}
-  <main class="desk">
+  {#if zoomPage}<ZoomRemote simulation={remote.simulation} online={remote.link === 'online'}/>{/if}
+  <main class="desk" hidden={zoomPage}>
     <div class="device flex items-center justify-between gap-3">
       <div>
         <div class="status" class:good={remote.ready} class:lost={!remote.ready}>
@@ -234,7 +242,7 @@
       <p class="alert flex items-center gap-2"><CircleAlert size={17}/>{remote.link !== 'online' ? 'Reconnecting to the controller…' : camera?.error}</p>
     {/if}
     <div class="panels">
-      <Preview {remote} active={remote.active} ready={remote.ready} waking={remote.busy === 'Activate'}/>
+      <Preview {remote} active={remote.active && !zoomPage} ready={remote.ready} waking={remote.busy === 'Activate'}/>
       <section class="panel pan" aria-label="Movement controls">
         <div class="heading">
           <h2><Crosshair/>Pan &amp; tilt</h2>
@@ -332,8 +340,9 @@
     <p>{camera?.name || 'Camera Controller'}</p>
     <p class="mono">{camera?.id || 'Connecting…'}</p>
     <p>All paired devices can view live video while the camera is active. Hiding preview affects only this screen. The camera returns to standby after 60 seconds without a control command.</p>
+    <p>When Zoom control is enabled, paired devices can see the agenda, start and end meetings, and control the microphone and video.</p>
     <button class="menuitem" bind:this={updateButton} onclick={()=>show('updates')}><Download size={18}/>Updates<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
-    <button class="menuitem" onclick={()=>show('keys')}><Keyboard size={18}/>Keyboard shortcuts</button>
+    {#if !zoomPage}<button class="menuitem" onclick={()=>show('keys')}><Keyboard size={18}/>Keyboard shortcuts</button>{/if}
     <button class="menuitem danger" onclick={()=>show('signout')}><LogOut size={17}/>Unpair this device</button>
   {:else}
     <form onsubmit={e=>{e.preventDefault();void confirm();}}>

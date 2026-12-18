@@ -57,7 +57,7 @@
                  PreviewTextInput="ValidateInput" DataObject.Pasting="ValidatePaste" IsUndoEnabled="False"/>
       </Border>
       <TextBlock x:Name="Error" Foreground="#FFAA9D" Margin="0,10,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock Text="Only approve a browser you trust. It will be able to view live video, move the camera and change presets." FontSize="13" Margin="0,17,0,20"/>
+      <TextBlock Text="Only approve a trusted browser. It can view video, move the camera and change presets. If Zoom control is enabled, it can also see the agenda, start and end meetings and control audio and video." FontSize="13" Margin="0,17,0,20"/>
       <Button x:Name="Approve" Content="Pair device" IsDefault="True" IsEnabled="False" Click="OnApprove"/>
     </StackPanel>
     <StackPanel x:Name="Success" Visibility="Collapsed">

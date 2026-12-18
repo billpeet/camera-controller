@@ -11,7 +11,7 @@ $expected = @{
     'CONTROLLER.md' = 'CONTROLLER.md'
     'WebRTC-NOTICES.txt' = 'WebRTC-NOTICES.txt'
 }
-foreach ($file in 'Install','Update','Remove','PairingShortcuts','WebRtcFirewall','Camera','Open-Tunnel') {
+foreach ($file in 'Install','Update','Remove','PairingShortcuts','WebRtcFirewall','Camera','Open-Tunnel','Configure-Zoom','ZoomDesktop') {
     $expected["$file.ps1"] = "scripts/controller/$file.ps1"
 }
 

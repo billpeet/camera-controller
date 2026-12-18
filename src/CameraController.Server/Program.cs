@@ -45,5 +45,7 @@ app.UseWebSockets();
 app.UseAuthentication();
 settings.Protect(app, token);
 app.MapRemote();
-app.MapCamera(app.Services.GetRequiredService<CameraWorker>(), simulate);
+var camera = app.Services.GetRequiredService<CameraWorker>();
+new Zoom(simulate, camera).Map(app);
+app.MapCamera(camera, simulate);
 await app.RunAsync();
