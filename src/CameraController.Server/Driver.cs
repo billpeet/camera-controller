@@ -57,7 +57,7 @@ sealed class SimulatedDriver(ILogger<PreviewFeed> logger) : IDriver
         if (Active) return;
         var feed = new PreviewFeed(logger);
         preview = feed;
-        timer = new Timer(_ => feed.Offer(TestPattern), null, 0, 40);
+        timer = new Timer(_ => feed.Offer(() => new(TestPattern())), null, 0, 40);
     }
 
     public void Release()

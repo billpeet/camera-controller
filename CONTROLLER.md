@@ -147,6 +147,14 @@ Windows can report `0xC00D3704` when it lacks resources for a second stream.
 Earlier controller builds may show `0x8013153B` after waiting for a frame that
 never arrives. The controller never stops Zoom video automatically to resolve this.
 
+If the Windows Application log shows `OutputFormatNotSupported`, Windows refused
+the requested preview format. Older releases display this as `Driver rejected
+activate (0x80131509)`. The controller retries using the shared stream’s native
+format. When another app has selected MJPEG, Windows may provide compressed
+frames only. The controller decodes them in memory without changing the other
+app’s stream. If the format is still unusable, the remote stays connected so
+you can retry using the sequence above.
+
 ## Using the installed service
 
 Open administrator PowerShell on the camera PC. The helper reads the token from the protected installation folder and checks the exact server certificate. These examples use the default HTTPS port 52742.

@@ -40,7 +40,7 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
 
     public void RequestKeyFrame() => Interlocked.Exchange(ref needsKeyFrame, 1);
 
-    public void Offer(Func<SoftwareBitmap?> acquire)
+    public void Offer(Func<ValueTask<SoftwareBitmap>> acquire)
     {
         bool jpeg;
         WebRtcPeer[] receivers;
@@ -56,16 +56,13 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
             if (receivers.Length != 0) nextVideo = Math.Max(now + 20, nextVideo + 50);
         }
 
-        // WinRT transfers ownership of SoftwareBitmap to the caller. Acquire
-        // before the frame reference is closed, then dispose after encoding.
+        // Take ownership of the bitmap or copy compressed data before the
+        // capture callback returns. Only one decode/encode can be in flight.
         try
         {
-            var bitmap = acquire();
-            if (bitmap != null)
-            {
-                _ = Task.Run(() => Encode(bitmap, jpeg, receivers));
-                return;
-            }
+            var pending = acquire();
+            _ = Task.Run(() => Encode(pending, jpeg, receivers));
+            return;
         }
         catch (Exception ex) { Failed(ex); }
         FinishFrame();
@@ -80,12 +77,26 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
         }
     }
 
-    async Task Encode(SoftwareBitmap bitmap, bool sendJpeg, WebRtcPeer[] receivers)
+    // Keep the fast path for the usual BGRA reader. Convert shared native
+    // frames just once for both encoders, after applying the viewer rate limits.
+    internal static SoftwareBitmap? ConvertIfNeeded(SoftwareBitmap source)
+    {
+        if (source.BitmapPixelFormat == BitmapPixelFormat.Bgra8) return null;
+        try { return SoftwareBitmap.Convert(source, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        {
+            throw new UnsupportedCaptureFormatException(e);
+        }
+    }
+
+    async Task Encode(ValueTask<SoftwareBitmap> pending, bool sendJpeg, WebRtcPeer[] receivers)
     {
         try
         {
-            using (bitmap)
+            using (var source = await pending)
+            using (var converted = ConvertIfNeeded(source))
             {
+                var bitmap = converted ?? source;
                 if (sendJpeg)
                 {
                     var jpeg = await PreviewJpeg.Encode(bitmap, stopped.Token);

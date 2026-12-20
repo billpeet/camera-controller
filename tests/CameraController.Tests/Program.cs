@@ -1,8 +1,12 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using CameraController.Hardware;
 using CameraController.Server;
 using Microsoft.Extensions.Logging.Abstractions;
+using Windows.Graphics.Imaging;
+using Windows.Media.Capture.Frames;
+using Windows.Media.MediaProperties;
 
 static async Task Wait(Func<bool> condition, string test, int timeout = 4500)
 {
@@ -21,13 +25,64 @@ foreach (var early in new[] { true, false })
     var startup = new CaptureStartup();
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
     if (early) startup.CaptureFailed(0xC00D3704);
-    var wait = startup.WaitAsync(Windows.Media.Capture.Frames.MediaFrameReaderStartStatus.Success, deadline.Token);
+    var wait = startup.StartAsync(_ => Task.FromResult(MediaFrameReaderStartStatus.Success), deadline.Token);
     if (!early) startup.CaptureFailed(0xC00D3704);
     startup.FrameArrived();
     try { await wait; throw new Exception("Failed camera started"); }
     catch (System.Runtime.InteropServices.COMException e) when (e.HResult == unchecked((int)0xC00D3704)) { }
 }
 Console.WriteLine("PASS Windows capture failure before and after reader start");
+
+var fallback = new CaptureStartup();
+var attempts = new List<string?>();
+using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+{
+    await fallback.StartAsync(subtype =>
+    {
+        attempts.Add(subtype);
+        if (subtype == MediaEncodingSubtypes.Bgra8)
+            return Task.FromResult(MediaFrameReaderStartStatus.OutputFormatNotSupported);
+        fallback.FrameArrived();
+        return Task.FromResult(MediaFrameReaderStartStatus.Success);
+    }, limit.Token);
+}
+if (!attempts.SequenceEqual([MediaEncodingSubtypes.Bgra8, null]))
+    throw new Exception("Expected one shared native retry after BGRA rejection");
+foreach (var format in new[] { BitmapPixelFormat.Nv12, BitmapPixelFormat.Yuy2 })
+{
+    using var native = new SoftwareBitmap(format, 64, 48);
+    using var converted = PreviewFeed.ConvertIfNeeded(native);
+    if (converted?.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || PreviewFeed.ConvertIfNeeded(converted) != null ||
+        (await PreviewJpeg.Encode(converted, default)).Length == 0)
+        throw new Exception("Could not encode native frame");
+    using var encoder = new Vp8Preview(converted);
+    if ((await encoder.Encode(converted, true, default)).Data.Length == 0)
+        throw new Exception("Could not stream native frame");
+}
+Console.WriteLine("PASS shared native reader fallback, JPEG and VP8 conversion");
+
+// A meeting app can own MJPG. WinRT then exposes BufferMediaFrame only.
+using (var source = new SoftwareBitmap(BitmapPixelFormat.Bgra8, 64, 48))
+{
+    var compressed = await PreviewJpeg.Encode(source, default);
+    var pending = CameraSession.ReadJpeg(compressed.AsBuffer());
+    // The frame server can recycle the capture buffer as soon as the callback returns.
+    Array.Clear(compressed);
+    using var decoded = await pending;
+    if (decoded.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || decoded.PixelWidth != 64 ||
+        decoded.PixelHeight != 48 || (await PreviewJpeg.Encode(decoded, default)).Length == 0)
+        throw new Exception("MJPG buffer did not yield a usable preview");
+    using var encoder = new Vp8Preview(decoded);
+    if ((await encoder.Encode(decoded, true, default)).Data.Length == 0)
+        throw new Exception("MJPG buffer did not yield a WebRTC frame");
+    try
+    {
+        using var invalid = await CameraSession.ReadJpeg(compressed.AsBuffer());
+        throw new Exception("Invalid camera JPEG accepted");
+    }
+    catch (UnsupportedCaptureFormatException) { }
+}
+Console.WriteLine("PASS shared MJPG buffer lifetime, JPEG and VP8 conversion, invalid frame rejection");
 
 // Use an isolated pipe and a fake toolbar to exercise the Windows PowerShell boundary.
 var pipeName = "ZoomTest" + Guid.NewGuid().ToString("N");
@@ -163,6 +218,19 @@ var blocked = await worker.Submit(new("activate"));
 if (blocked.Status != 409 || !blocked.Message.Contains("Zoom") || !worker.State.Connected ||
     worker.State.Active || worker.Preview != null || (await worker.Submit(new("home"))).Status != 409)
     throw new Exception($"Shared capture conflict misreported: {blocked}");
+// Replay a format rejection from StartAsync, including its actual exception type.
+var rejected = new CaptureStartup();
+try
+{
+    await rejected.StartAsync(_ => Task.FromResult(MediaFrameReaderStartStatus.OutputFormatNotSupported), default);
+    throw new Exception("Expected format rejection");
+}
+catch (UnsupportedCaptureFormatException e) { driver.ActivationFailure = e; }
+var unsupported = await worker.Submit(new("activate"));
+if (unsupported.Status != 409 || !unsupported.Message.Contains("format") || !unsupported.Message.Contains("Zoom") ||
+    !worker.State.Connected || worker.State.Active || worker.Preview != null)
+    throw new Exception($"Unsupported format misreported: {unsupported}");
+Console.WriteLine("PASS unsupported format keeps camera connected for retry");
 driver.ActivationFailure = new TaskCanceledException();
 var timedOut = await worker.Submit(new("activate"));
 if (timedOut.Status != 504 || !timedOut.Message.Contains("timed out") || !worker.State.Connected || worker.State.Active)

@@ -271,16 +271,19 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
             }
         }
         catch (Exception e) when (command.Action == "activate" &&
-            (e.HResult == HardwareStreamUnavailable || e is OperationCanceledException or TimeoutException))
+            (e.HResult == HardwareStreamUnavailable || e is UnsupportedCaptureFormatException or OperationCanceledException or TimeoutException))
         {
             // Only the video stream failed. Let the next normal probe determine
             // whether the camera itself disconnected. Never cycle meeting video here.
             logger.LogWarning(e, "Camera preview startup failed (0x{Code:X8})", e.HResult);
             Release();
             Publish(state with { Active = false, HomeStatus = null });
-            response = e.HResult == HardwareStreamUnavailable
-                ? new(409, "Camera sharing unavailable. If using Zoom, pause video, activate here, then resume Zoom video.")
-                : new(504, "Camera startup timed out. Check the camera connection and try again.");
+            response = e switch
+            {
+                UnsupportedCaptureFormatException => new(409, "Cannot share this video format. Pause Zoom video, activate here, then resume Zoom video."),
+                { HResult: HardwareStreamUnavailable } => new(409, "Camera sharing unavailable. If using Zoom, pause video, activate here, then resume Zoom video."),
+                _ => new(504, "Camera startup timed out. Check the camera connection and try again.")
+            };
         }
         catch (Exception e)
         {
