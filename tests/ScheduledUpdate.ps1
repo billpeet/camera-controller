@@ -16,8 +16,11 @@ function Invoke-UpdateTask([string]$Expected) {
     Start-ScheduledTask -TaskName $name
     for ($i=0; $i -lt 120; $i++) {
         Start-Sleep -Milliseconds 1000
+        if ((Get-ScheduledTask -TaskName $name).State -ne 'Ready') { continue }
         $info = Get-ScheduledTaskInfo -TaskName $name
-        if ($info.LastRunTime -gt $last -and (Get-ScheduledTask -TaskName $name).State -eq 'Ready') {
+        # State and result are separate snapshots. SCHED_S_TASK_RUNNING can
+        # still be visible briefly while Task Scheduler publishes the exit code.
+        if ($info.LastRunTime -gt $last -and $info.LastTaskResult -ne 0x41301) {
             if ($info.LastTaskResult -ne 0) { throw "Scheduled updater failed ($($info.LastTaskResult))." }
             $result = Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
             if ($result.status -ne $Expected -or $result.installed -ne $env:VERSION -or $result.pending) {
