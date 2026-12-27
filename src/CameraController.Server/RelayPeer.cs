@@ -8,7 +8,7 @@ namespace CameraController.Server;
 
 record Ice(string Url, string Username, string Credential);
 
-sealed class Relay(Ice? fixture, string? key, string? secret)
+sealed class Relay(Ice? fixture, string? key, string? secret, GuestOptions? broker = null)
 {
     public bool IsLocal => fixture != null;
     public static Relay Local(int port, string password) => new(new($"turn:127.0.0.1:{port}", "pilot", password), null, null);
@@ -17,17 +17,22 @@ sealed class Relay(Ice? fixture, string? key, string? secret)
     public async Task<Ice> Credentials(HttpClient http, CancellationToken token, int ttl = 360)
     {
         if (fixture != null) return fixture;
+        using var settings = broker == null ? await Direct(http, token, ttl) : await broker.Request(ttl, token);
+        var server = settings.RootElement.GetProperty("iceServers").EnumerateArray().First(s => s.TryGetProperty("credential", out _));
+        var listener = (await Dns.GetHostAddressesAsync("turn.cloudflare.com", AddressFamily.InterNetwork, token)).First();
+        return new($"turn:{listener}:3478", server.GetProperty("username").GetString()!,
+            server.GetProperty("credential").GetString()!);
+    }
+
+    async Task<JsonDocument> Direct(HttpClient http, CancellationToken token, int ttl)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://rtc.live.cloudflare.com/v1/turn/keys/{Uri.EscapeDataString(key!)}/credentials/generate-ice-servers");
         request.Headers.Authorization = new("Bearer", secret);
         request.Content = JsonContent.Create(new { ttl });
         using var response = await http.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
-        var settings = await response.Content.ReadFromJsonAsync<JsonElement>(token);
-        var server = settings.GetProperty("iceServers").EnumerateArray().First(s => s.TryGetProperty("credential", out _));
-        var listener = (await Dns.GetHostAddressesAsync("turn.cloudflare.com", AddressFamily.InterNetwork, token)).First();
-        return new($"turn:{listener}:3478", server.GetProperty("username").GetString()!,
-            server.GetProperty("credential").GetString()!);
+        return (await response.Content.ReadFromJsonAsync<JsonDocument>(token))!;
     }
 
     // The anycast TURN listener is different from its allocation pool.

@@ -98,14 +98,21 @@ sealed class Zoom(bool simulation, CameraWorker camera)
 
     internal static async Task<ZoomStatus> Exchange(string name, SecurityIdentifier expected,
         ZoomCommand command, CancellationToken ct)
+        => await LocalPipe.Exchange<ZoomStatus>(name, expected, command, TimeSpan.FromSeconds(24), ct);
+}
+
+static class LocalPipe
+{
+    internal static async Task<T> Exchange<T>(string name, SecurityIdentifier expected,
+        object command, TimeSpan limit, CancellationToken ct, int connectMs = 500) where T : class
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(24));
+        timeout.CancelAfter(limit);
         var token = timeout.Token;
         await using var pipe = new NamedPipeClientStream(".", name,
             PipeAccessRights.ReadWrite | PipeAccessRights.ReadPermissions, PipeOptions.Asynchronous,
             TokenImpersonationLevel.Identification, HandleInheritability.None);
-        await pipe.ConnectAsync(500, token);
+        await pipe.ConnectAsync(connectMs, token);
         if (!expected.Equals(pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier))))
             throw new UnauthorizedAccessException();
 
@@ -120,7 +127,7 @@ sealed class Zoom(bool simulation, CameraWorker camera)
             if (count == 0) break;
             length += count;
             if (buffer[length - 1] == '\n')
-                return JsonSerializer.Deserialize<ZoomStatus>(buffer.AsSpan(0, length), JsonSerializerOptions.Web)
+                return JsonSerializer.Deserialize<T>(buffer.AsSpan(0, length), JsonSerializerOptions.Web)
                     ?? throw new InvalidDataException();
         }
         throw new InvalidDataException();

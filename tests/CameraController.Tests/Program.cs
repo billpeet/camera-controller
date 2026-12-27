@@ -84,6 +84,32 @@ using (var source = new SoftwareBitmap(BitmapPixelFormat.Bgra8, 64, 48))
 }
 Console.WriteLine("PASS shared MJPG buffer lifetime, JPEG and VP8 conversion, invalid frame rejection");
 
+var cloudPipe = "GuestCloudTest" + Guid.NewGuid().ToString("N");
+var cloudScript = Path.GetFullPath("../../../../../GuestCloud.ps1", AppContext.BaseDirectory);
+using (var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+{
+    FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+    ArgumentList = { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", cloudScript, cloudPipe },
+    UseShellExecute = false, CreateNoWindow = true
+})!)
+{
+    try
+    {
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        async Task<string> Check(int ttl)
+        {
+            using var reply = await LocalPipe.Exchange<System.Text.Json.JsonDocument>(cloudPipe, user.User!,
+                new { ttl }, TimeSpan.FromSeconds(20), default, connectMs: 15000);
+            return reply.RootElement.GetRawText();
+        }
+        if (!(await Check(0)).Contains("test-key") || !(await Check(120)).Contains("test-relay") ||
+            await Check(59) != "{}" || await Check(7216) != "{}")
+            throw new Exception("Unexpected guest cloud response");
+        Console.WriteLine("PASS local Cloudflare helper, key retrieval and bounded TURN lifetime");
+    }
+    finally { if (!helper.HasExited) helper.Kill(); }
+}
+
 // Use an isolated pipe and a fake toolbar to exercise the Windows PowerShell boundary.
 var pipeName = "ZoomTest" + Guid.NewGuid().ToString("N");
 var script = Path.GetFullPath("../../../../../ZoomDesktop.ps1", AppContext.BaseDirectory);

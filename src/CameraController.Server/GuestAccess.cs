@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.Connections;
@@ -7,8 +8,13 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace CameraController.Server;
 
-sealed record GuestOptions(string Host, string Team, string Aud, string TurnId, string TurnSecret, int Port = 52748)
+sealed record GuestOptions(string Host, string Team, string Aud, string? TurnId, string? TurnSecret,
+    int Port = 52748, string? BrokerSid = null)
 {
+    public Task<JsonDocument> Request(int ttl, CancellationToken ct) =>
+        LocalPipe.Exchange<JsonDocument>("CameraController.GuestCloud", new SecurityIdentifier(BrokerSid!),
+            new { ttl }, TimeSpan.FromSeconds(12), ct, connectMs: 5000);
+
     public static GuestOptions? Load(bool simulation)
     {
         var file = Path.Combine(AppContext.BaseDirectory, "private", "guests.json");
@@ -24,7 +30,7 @@ sealed record GuestOptions(string Host, string Team, string Aud, string TurnId, 
         var config = JsonSerializer.Deserialize<GuestOptions>(File.ReadAllText(file), JsonSerializerOptions.Web)!;
         if (Uri.CheckHostName(config.Host) != UriHostNameType.Dns ||
             !Regex.IsMatch(config.Team, @"\A[a-z0-9-]+\z") || !Regex.IsMatch(config.Aud, @"\A[a-f0-9]{64}\z") ||
-            string.IsNullOrWhiteSpace(config.TurnId) || string.IsNullOrWhiteSpace(config.TurnSecret) ||
+            (config.BrokerSid == null && (string.IsNullOrWhiteSpace(config.TurnId) || string.IsNullOrWhiteSpace(config.TurnSecret))) ||
             config.Port is < 1024 or > 65535) throw new InvalidDataException("Invalid guest configuration.");
         return config;
     }
@@ -47,9 +53,12 @@ sealed class GuestAccess(GuestOptions config, bool simulation, GuestBook book, H
         {
             if (cache.Until <= DateTimeOffset.UtcNow)
             {
+                using var response = !simulation && config.BrokerSid != null ? await config.Request(0, ct) : null;
                 var json = simulation ? Environment.GetEnvironmentVariable("GUEST_TEST_JWKS")! :
-                    await http.GetStringAsync(issuer + "/cdn-cgi/access/certs", ct);
-                cache = (new JsonWebKeySet(json).GetSigningKeys(), DateTimeOffset.UtcNow.AddMinutes(5));
+                    response?.RootElement.GetRawText() ?? await http.GetStringAsync(issuer + "/cdn-cgi/access/certs", ct);
+                var keys = new JsonWebKeySet(json).GetSigningKeys();
+                if (keys.Count == 0) throw new InvalidDataException();
+                cache = (keys, DateTimeOffset.UtcNow.AddMinutes(5));
             }
             return cache.Keys;
         }

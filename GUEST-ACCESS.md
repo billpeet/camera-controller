@@ -78,3 +78,22 @@ Tell people in the room before enabling remote access.
   restart the controller when idle. Retire the connector task and tokens
   separately when decommissioning. Never publish the private controller
   to restore a failed connection.
+
+### Optional Windows account for Cloudflare HTTPS
+
+If the service account cannot reach Cloudflare, use an account approved
+for the Access signing keys and Realtime credential API. Keep the camera
+service under Local Service. The optional `GuestCloud.ps1` helper has no
+TCP listener. Its local pipe allows the controller service SID and the
+helper user. The server checks the pipe owner SID before requesting keys
+or a time-limited TURN credential. JWT validation stays in the server.
+
+Place the helper in a separate protected folder with a `cloud.json`
+containing just `team`, `turnId` and `turnSecret`. Grant the task account
+read and execute access and reserve writes for Administrators and SYSTEM.
+Remove the two TURN fields from `private\guests.json` and set `brokerSid`
+to the account's Windows SID. Use the same team in both files. Run the
+helper at startup with Windows PowerShell 5.1, no profile, S4U and limited
+privileges. Disable the execution time limit and restart on failure.
+Check the helper is running before enabling the route. Stop the task
+and retire its private file when removing this configuration.

@@ -25,7 +25,8 @@ if (guests != null)
     builder.Services.AddSingleton(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(7) });
     builder.Services.AddSingleton(simulate && Environment.GetEnvironmentVariable("GUEST_TEST_RELAY") is { } port
         ? Relay.Local(int.Parse(port), Environment.GetEnvironmentVariable("GUEST_TEST_PASSWORD")!)
-        : Relay.Cloudflare(guests.TurnId, guests.TurnSecret));
+        : guests.BrokerSid != null ? new Relay(null, null, null, guests)
+        : Relay.Cloudflare(guests.TurnId!, guests.TurnSecret!));
     builder.Services.AddSingleton(sp => new GuestBook(guests, sp.GetRequiredService<CameraWorker>(),
         simulate ? null : Path.Combine(AppContext.BaseDirectory, "data")));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<GuestBook>());
