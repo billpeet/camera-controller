@@ -65,8 +65,9 @@ static class Api
 
         var version = typeof(Api).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+')[0];
-        app.MapGet("/health", () => Results.Ok(new
+        app.MapGet("/health", (HttpContext ctx) => Results.Ok(new
         {
+            owner = ctx.User.IsInRole("Owner"), guests = ctx.RequestServices.GetService<GuestBook>() != null,
             running = true, version, simulation, connected = worker.State.Connected, updateReady = worker.ReadyForUpdate()
         }));
         var updates = simulation ? null : Path.Combine(AppContext.BaseDirectory, "updates");

@@ -75,6 +75,10 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     bool stopRequired;
     long fastPollUntil;
     long releaseAt;
+    long viewingUntil;
+
+    // Extend an existing activation only. Never start capture or renew motion.
+    public void Watching() => Interlocked.Exchange(ref viewingUntil, Environment.TickCount64 + 5000);
     const int LeaseMs = 500;
     const int HardwareStreamUnavailable = unchecked((int)0xC00D3704); // MF_E_HW_MFT_FAILED_START_STREAMING
     record HomeCheck(Reading Before, long Due, bool Retried);
@@ -149,6 +153,7 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     {
         home = null;
         releaseAt = 0;
+        Interlocked.Exchange(ref viewingUntil, 0);
         try { driver.Release(); }
         catch (Exception e) { logger.LogWarning(e, "Camera release failed"); }
     }
@@ -184,7 +189,8 @@ sealed class CameraWorker(IDriver driver, string? deviceId, ILogger<CameraWorker
     {
         try
         {
-            if (releaseAt != 0 && (!driver.Active || Environment.TickCount64 >= releaseAt)) Release();
+            if (releaseAt != 0 && (!driver.Active ||
+                Environment.TickCount64 >= Math.Max(releaseAt, Interlocked.Read(ref viewingUntil)))) Release();
             var list = driver.Discover();
             var found = DirectShow.Select(list, pinned);
             if (found == null)

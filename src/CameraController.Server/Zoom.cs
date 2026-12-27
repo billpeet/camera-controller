@@ -69,6 +69,7 @@ sealed class Zoom(bool simulation, CameraWorker camera)
         if (!await gate.WaitAsync(command.Action == "status" ? 0 : 600, ct)) return new("busy");
         try
         {
+            ct.ThrowIfCancellationRequested();
             return camera.UpdateReserved ? new("busy") : await Execute(command, ct);
         }
         finally { gate.Release(); }

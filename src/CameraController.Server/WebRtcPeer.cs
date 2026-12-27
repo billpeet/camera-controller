@@ -27,7 +27,7 @@ record PreviewOffer(string Ufrag, string Password, string Fingerprint, int Paylo
     }
 }
 
-sealed class WebRtcPeer : IDisposable
+sealed class WebRtcPeer : IPreviewPeer
 {
     // Reserve even RTP ports. RTCP is multiplexed on the same socket.
     static readonly ConcurrentQueue<int> Ports = new([52750, 52752, 52754, 52756]);

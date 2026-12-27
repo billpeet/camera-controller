@@ -34,7 +34,7 @@ try {
         'scripts/controller/Install.ps1','scripts/controller/Update.ps1','scripts/controller/Remove.ps1',
         'scripts/controller/Configure-Zoom.ps1','scripts/controller/ZoomDesktop.ps1',
         'scripts/controller/PairingShortcuts.ps1','scripts/controller/WebRtcFirewall.ps1',
-        'scripts/controller/Camera.ps1','scripts/controller/Open-Tunnel.ps1','CONTROLLER.md','WebRTC-NOTICES.txt')
+        'scripts/controller/Camera.ps1','scripts/controller/Open-Tunnel.ps1','CONTROLLER.md','GUEST-ACCESS.md','WebRTC-NOTICES.txt')
     Compress-Archive -LiteralPath $files -DestinationPath artifacts/CameraController-win-x64.zip -CompressionLevel Fastest -Force
     Get-FileHash -LiteralPath artifacts/CameraController-win-x64.zip | Format-List
 } finally { Pop-Location }

@@ -47,6 +47,7 @@ sealed class WindowsDriver(ILogger<PreviewFeed> logger) : IDriver
 // Opt-in only. Never enumerate physical devices in simulation mode.
 sealed class SimulatedDriver(ILogger<PreviewFeed> logger) : IDriver
 {
+    public void Activate() => Activate(Device);
     volatile PreviewFeed? preview;
     Timer? timer;
     public PreviewFeed? Preview => preview;

@@ -56,6 +56,7 @@ record Settings(int Port, string? Device, string? Network)
         IPNetwork? subnet = Network == null ? null : IPNetwork.Parse(Network);
         app.Use(async (ctx, next) =>
         {
+            if (ctx.Items.ContainsKey(typeof(Admission))) { await next(); return; }
             var request = ctx.Request;
             var remote = ctx.Connection.RemoteIpAddress;
             ctx.Response.Headers.CacheControl = "no-store";

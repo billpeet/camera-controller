@@ -21,7 +21,10 @@ function videoOffer(sdp: string): PreviewOffer {
 export async function playWebRtc(remote: Remote, video: HTMLVideoElement, signal: AbortSignal,
   onFrame: (width: number, height: number) => void) {
   if (!window.RTCPeerConnection || !video.requestVideoFrameCallback) return;
-  const peer = new RTCPeerConnection({ iceServers: [] });
+  const config:RTCConfiguration = remote.external ?
+    { iceTransportPolicy:'relay', iceServers:[await remote.ice()] } : { iceServers:[] };
+  if (signal.aborted) return;
+  const peer = new RTCPeerConnection(config);
   let finish!: () => void;
   const ended = new Promise<void>(resolve => finish = resolve);
   let timer: ReturnType<typeof setTimeout>;
@@ -31,7 +34,7 @@ export async function playWebRtc(remote: Remote, video: HTMLVideoElement, signal
 
   function watch() {
     clearTimeout(timer);
-    timer = setTimeout(finish, 4500);
+    timer = setTimeout(finish, remote.external && !video.srcObject ? 20000 : 4500);
   }
   function frame() {
     if (disposed) return;
@@ -42,11 +45,18 @@ export async function playWebRtc(remote: Remote, video: HTMLVideoElement, signal
   async function negotiate() {
     peer.addTransceiver('video', { direction: 'recvonly' });
     const offer = await peer.createOffer();
+    const relay = new Promise<RTCIceCandidate|null>(resolve=>{
+      if (!remote.external) { resolve(null); return; }
+      peer.onicecandidate = ({candidate:c}) => {
+        if (!c || (c.type === 'relay' && c.protocol === 'udp' && !c.address?.includes(':'))) resolve(c);
+      };
+    });
     await peer.setLocalDescription(offer);
+    const candidate = await relay;
     if (disposed) return;
     const fields = videoOffer(offer.sdp!);
     started = true;
-    const sdp = await remote.startPreview(fields);
+    const sdp = remote.external ? (candidate && await remote.watch(fields, candidate)) : await remote.startPreview(fields);
     if (!sdp || disposed) return;
     await peer.setRemoteDescription({ type: 'answer', sdp });
     await ended;

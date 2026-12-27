@@ -72,6 +72,14 @@ jobs:
         working-directory: src/web
         run: pnpm test
 
+      - name: Test guest authorization, Zoom and three local TURN streams
+        run: |
+          Push-Location tests/GuestPilot/relay
+          go build -o ../bin/relay.exe .
+          if ($LASTEXITCODE) { throw 'TURN fixture build failed' }
+          Pop-Location
+          node tests/GuestPilot/controller.mjs
+
       - name: Build the diagnostic utilities
         run: |
           dotnet build tests/RallyCheck.Peer -c Release

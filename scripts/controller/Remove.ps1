@@ -20,12 +20,12 @@ Stop-Service -Name CameraController
 sc.exe delete CameraController
 if ($LASTEXITCODE) { throw 'Service removal failed.' }
 Set-PairingShortcuts -InstallFolder $root -Remove
-foreach ($file in @('private\server.pfx','private\token.txt','private\settings.json','server.cer','Camera.ps1','CameraController.Pair.exe','CameraController.Server.exe')) {
+foreach ($file in @('private\server.pfx','private\token.txt','private\settings.json','private\guests.json','server.cer','Camera.ps1','CameraController.Pair.exe','CameraController.Server.exe')) {
     $path = Join-Path $root $file
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
 }
 if (Test-Path -LiteralPath $data) {
-    Get-ChildItem -LiteralPath $data -File | Where-Object Name -Match '^(key-[0-9a-f-]+\.xml|presets-[0-9a-f]{12}\.json(\.tmp)?)$' |
+    Get-ChildItem -LiteralPath $data -File | Where-Object Name -Match '^(key-[0-9a-f-]+\.xml|presets-[0-9a-f]{12}\.json(\.tmp)?|invitations\.json(\.tmp)?|guest-audit\.jsonl(\.previous)?)$' |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName }
     if (-not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
 }

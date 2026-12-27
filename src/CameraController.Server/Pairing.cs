@@ -7,10 +7,11 @@ namespace CameraController.Server;
 sealed class Pairing(TimeProvider clock)
 {
     public record Challenge(string Code, string Ticket, int ExpiresInSeconds);
-    public enum Status { Waiting, Approved, Expired }
+    public enum Status { Waiting, Approved, Owner, Expired }
     sealed record Request(string Code, long Started)
     {
         public bool Approved { get; set; }
+        public bool Owner { get; set; }
     }
 
     const int Lifetime = 300;
@@ -36,13 +37,14 @@ sealed class Pairing(TimeProvider clock)
         }
     }
 
-    public bool Approve(string code)
+    public bool Approve(string code, bool owner = false)
     {
         lock (gate)
         {
             var request = pending.Values.FirstOrDefault(r => r.Code == code);
             if (request == null || request.Approved || Expired(request)) return false;
             request.Approved = true;
+            request.Owner = owner;
             return true;
         }
     }
@@ -59,7 +61,7 @@ sealed class Pairing(TimeProvider clock)
             }
             if (!request.Approved) return Status.Waiting;
             pending.Remove(ticket);
-            return Status.Approved;
+            return request.Owner ? Status.Owner : Status.Approved;
         }
     }
 }

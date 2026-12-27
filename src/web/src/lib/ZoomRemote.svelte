@@ -11,7 +11,9 @@
     profile:string|null; lastProfile:string|null; participants:number|null; meetings:Meeting[]|null;
   };
   type Confirmation = { action:string; target:string; title:string; label:string; meeting?:Meeting };
-  let { simulation, online }: { simulation:boolean; online:boolean } = $props();
+  import type { Remote } from './remote.svelte';
+  let { remote, simulation, online }: { remote:Remote; simulation:boolean; online:boolean } = $props();
+  let grant = $derived(remote.guest?.invite);
   let report = $state<Report>();
   let meetings = $state<Meeting[]>();
   let busy = $state('');
@@ -54,7 +56,7 @@
       if (action === 'agenda') meetings = undefined;
     }
     try {
-      const response = await fetch('/api/zoom', {
+      const response = remote.external ? await remote.meeting(action,target,confirm) : await fetch('/api/zoom', {
         ...(action ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,target,confirm})} : {}),
         signal:AbortSignal.any([lifetime.signal, AbortSignal.timeout(action ? 27000 : 5000)])
       });
@@ -119,10 +121,10 @@
       <div class="status" class:live={active}><i></i>{simulation ? 'Simulator · ' : ''}{active ? 'In meeting' : phase === 'desktop' ? 'Ready' : phase === 'preview' ? 'Preview' : 'Zoom Workplace'}</div>
       <h1>{active ? 'Zoom meeting' : 'Zoom meetings'}</h1>
     </div>
-    {#if active}
+    {#if active && (!grant || grant.endMeeting)}
       <button class="end" disabled={!!busy} onclick={()=>ask('end','End meeting for everyone?', 'End for everyone')}><PhoneOff size={17}/>End</button>
     {:else if phase === 'desktop'}
-      {#if report?.canStart}
+      {#if report?.canStart && (!grant || grant.instant)}
         <button class="primary new" disabled={!!busy} onclick={()=>ask('startInstant','Start a new meeting?', 'Start meeting')}><Plus size={18}/>New meeting</button>
       {/if}
     {/if}
@@ -141,13 +143,13 @@
         </div>
         <div class="tiles">
           <button disabled={!!busy || !micKnown} class:on={micKnown && !muted}
-            onclick={()=>request(muted?'unmute':'mute',report?.session ?? undefined)}>
+            onclick={()=>{if(!grant || !muted || window.confirm('Unmute the room microphone?')) void request(muted?'unmute':'mute',report?.session ?? undefined)}}>
             {#if muted}<MicOff/>{:else}<Mic/>{/if}
             <span>Microphone · {micKnown ? muted ? 'Muted' : 'Live' : 'Unknown'}</span>
             {micKnown ? muted ? 'Unmute' : 'Mute' : 'Unavailable'}
           </button>
           <button disabled={!!busy || !videoKnown} class:on={video}
-            onclick={()=>request(video?'videoOff':'videoOn',report?.session ?? undefined)}>
+            onclick={()=>{if(!grant || video || window.confirm('Start room video in Zoom?')) void request(video?'videoOff':'videoOn',report?.session ?? undefined)}}>
             {#if video}<Video/>{:else}<VideoOff/>{/if}
             <span>Video · {videoKnown ? video ? 'On' : 'Off' : 'Unknown'}</span>
             {videoKnown ? video ? 'Stop video' : 'Start video' : 'Unavailable'}
@@ -174,6 +176,8 @@
     </div>
     <p class="hint">Switch back to Speaking after singing. Zoom remembers the microphone mode.</p>
   {:else if phase === 'desktop'}
+    {#if grant && !grant.agenda}<p class="hint">Scheduled meetings are private for this invitation.</p>
+    {:else}
     <section class="panel agenda">
       <div class="heading">
         <h2><CalendarDays/>Scheduled meetings</h2>
@@ -199,8 +203,9 @@
         </div>
       {/if}
     </section>
-    {#if !report?.canStart}<p class="hint">To start an instant meeting, open the Home tab in Zoom on the PC.</p>{/if}
-  {:else if phase === 'preview'}
+    {/if}
+    {#if !report?.canStart && (!grant || grant.instant)}<p class="hint">To start an instant meeting, open the Home tab in Zoom on the PC.</p>{/if}
+  {:else if phase === 'preview' && (!grant || grant.instant || grant.agenda)}
     <section class="panel empty">
       <VideoOff size={30}/><h2>Zoom preview</h2>
       <p>The helper will check that your microphone and video are off before continuing.</p>
@@ -212,7 +217,7 @@
     <section class="panel empty">
       <VideoOff size={32}/><h2>{message[0]}</h2><p>{message[1]}</p>
       {#if phase === 'closed'}
-        <button class="action" disabled={!!busy} onclick={()=>request('open')}>Open Zoom on PC</button>
+        {#if !grant}<button class="action" disabled={!!busy} onclick={()=>request('open')}>Open Zoom on PC</button>{/if}
       {/if}
     </section>
   {/if}

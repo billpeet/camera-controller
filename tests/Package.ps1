@@ -9,6 +9,7 @@ $expected = @{
     'CameraController.Updater.exe' = 'artifacts/updater-publish/CameraController.Updater.exe'
     'Configure-Updates.ps1' = 'scripts/controller/Configure-Updates.ps1'
     'CONTROLLER.md' = 'CONTROLLER.md'
+    'GUEST-ACCESS.md' = 'GUEST-ACCESS.md'
     'WebRTC-NOTICES.txt' = 'WebRTC-NOTICES.txt'
 }
 foreach ($file in 'Install','Update','Remove','PairingShortcuts','WebRtcFirewall','Camera','Open-Tunnel','Configure-Zoom','ZoomDesktop') {

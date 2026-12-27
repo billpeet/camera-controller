@@ -58,6 +58,7 @@
       </Border>
       <TextBlock x:Name="Error" Foreground="#FFAA9D" Margin="0,10,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
       <TextBlock Text="Only approve a trusted browser. It can view video, move the camera and change presets. If Zoom control is enabled, it can also see the agenda, start and end meetings and control audio and video." FontSize="13" Margin="0,17,0,20"/>
+      <CheckBox x:Name="Owner" Foreground="White" Margin="0,0,0,16" Content="Owner device · can invite and revoke guests"/>
       <Button x:Name="Approve" Content="Pair device" IsDefault="True" IsEnabled="False" Click="OnApprove"/>
     </StackPanel>
     <StackPanel x:Name="Success" Visibility="Collapsed">

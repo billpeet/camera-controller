@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room Controller · Guest test</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#10171c;color:#f4f8fb}
+body{max-width:44rem;margin:6vh auto;padding:0 1rem} h1{font-size:clamp(1.65rem,5vw,2.3rem);letter-spacing:-.04em;margin:.4em 0}
+small{color:#7ee1c5;letter-spacing:.13em;font-weight:700}
+video{display:block;background:#070c10;width:100%;aspect-ratio:16/9;border-radius:1rem;margin:1.4rem 0 .8rem}
+button{font:inherit;font-weight:600;border:0;background:#8ae7cd;color:#102523;border-radius:.6rem;padding:.8rem 1.2rem}
+button:disabled{opacity:.55}button:last-child{background:#29373f;color:white}
+div{display:flex;gap:.75rem;flex-wrap:wrap}p{color:#bbccd7;line-height:1.5}
+</style><script defer src="/signalr.min.js"></script><script defer src="/pilot.js"></script></head>
+<body><small>ROOM CONTROLLER / SIMULATOR</small><h1>Guest connection test</h1>
+<p>Test pattern only. No real camera, microphone or Zoom meeting is connected.</p>
+<video muted autoplay playsinline></video>
+<p role="status">Ready for a five-minute relay test.</p>
+<div><button id="join">Connect</button><button id="zoom" hidden>Start simulated meeting</button><button hidden id="leave">Disconnect</button></div>
+</body></html>

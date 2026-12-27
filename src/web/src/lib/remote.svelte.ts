@@ -19,25 +19,38 @@ export interface Snapshot {
   } | null;
 }
 type Reply = { status: number; message: string };
-type Link = 'checking' | 'unpaired' | 'connecting' | 'online' | 'offline';
+type Link = 'checking' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'ended';
+export type Invitation = { email:string; start:string; end:string|null; operator:boolean; agenda:boolean;
+  instant:boolean; endMeeting:boolean; standby:boolean };
+type Guest = { invite:Invitation; controlling:boolean; available:boolean; locked:boolean; until:string; camera:Snapshot };
 
 export class Remote {
   link = $state<Link>('checking');
   camera = $state<Snapshot>();
   simulation = $state(false);
+  external = $state(false);
+  owner = $state(false);
+  configured = $state(false);
+  guest = $state<Guest>();
+  allowed = $derived(!this.external || !!this.guest?.controlling);
   labels = $state<string[]>([]);
   notice = $state('');
   error = $state(false);
   busy = $state('');
   ready = $derived(this.link === 'online' && !!this.camera?.connected);
   active = $derived(this.ready && !!this.camera?.active);
-  canControl = $derived(this.active && !this.busy);
+  canControl = $derived(this.allowed && this.active && !this.busy);
   private retry?: ReturnType<typeof setTimeout>;
   private clear?: ReturnType<typeof setTimeout>;
   private closed = false;
-  private connection = new HubConnectionBuilder()
-    .withUrl('/hubs/camera', { transport: HttpTransportType.WebSockets, skipNegotiation: true })
-    .configureLogging(LogLevel.None).build();
+  private poll?: ReturnType<typeof setTimeout>;
+  private connection = this.build('camera');
+
+  private build(hub:string) {
+    return new HubConnectionBuilder()
+      .withUrl('/hubs/'+hub, { transport: HttpTransportType.WebSockets, skipNegotiation: true })
+      .configureLogging(LogLevel.None).build();
+  }
 
   constructor() {
     this.connection.on('StateChanged', (snapshot: Snapshot) => this.update(snapshot));
@@ -67,7 +80,19 @@ export class Remote {
       if (this.closed) return;
       if (health.status === 401) { this.link = 'unpaired'; this.camera = undefined; return; }
       if (!health.ok) throw new Error();
-      this.simulation = (await health.json()).simulation;
+      const info = await health.json();
+      this.simulation = info.simulation;
+      this.owner = !!info.owner;
+      this.configured = !!info.guests;
+      if (info.guest) {
+        this.external = true;
+        this.link = 'connecting';
+        this.connection = this.build('guest');
+        this.connection.onclose(() => this.endVisit());
+        await this.connection.start();
+        await this.session(null);
+        return;
+      }
       this.link = 'connecting';
       this.camera = undefined;
       await this.connection.start();
@@ -80,11 +105,42 @@ export class Remote {
   }
 
   private reconnect() {
+    if (this.external) { this.endVisit(); return; }
     if (this.closed) return;
     this.link = 'offline';
     this.busy = '';
     clearTimeout(this.retry);
     this.retry = setTimeout(() => void this.connect(), 2200);
+  }
+
+  private endVisit() {
+    clearTimeout(this.poll);
+    this.link = 'ended';
+    this.guest = undefined;
+    this.camera = undefined;
+    this.close();
+  }
+
+  async session(take:boolean|null) {
+    clearTimeout(this.poll);
+    try {
+      const s = await this.connection.invoke<Guest>('Session',take);
+      if (this.closed) return;
+      this.guest = s;
+      this.update(s.camera);
+      this.link = 'online';
+      clearTimeout(this.poll);
+      this.poll = setTimeout(()=>void this.session(null),900);
+    } catch { this.endVisit(); }
+  }
+
+  ice() { return this.connection.invoke<RTCIceServer>('Ice'); }
+  watch(offer:PreviewOffer, c:RTCIceCandidate) {
+    return this.connection.invoke<string>('Watch',offer,c.address,c.port);
+  }
+  async meeting(action:string, target?:string, confirm = false) {
+    const report = await this.connection.invoke('Meeting',{action:action || 'status',target,confirm});
+    return Response.json(report,{status:['busy','error'].includes(report.state)?409:200});
   }
 
   async paired() {
@@ -105,6 +161,7 @@ export class Remote {
   }
 
   close() {
+    clearTimeout(this.poll);
     this.closed = true;
     clearTimeout(this.retry);
     clearTimeout(this.clear);
@@ -119,7 +176,7 @@ export class Remote {
   }
 
   async call(method: string, ...args: number[]): Promise<boolean> {
-    if (this.link !== 'online') return false;
+    if (!this.allowed || this.link !== 'online') return false;
     try {
       const reply = await this.connection.invoke<Reply>(method, ...args);
       if (reply.status !== 200) this.tell(reply.message, true);

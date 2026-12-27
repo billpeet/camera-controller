@@ -6,6 +6,7 @@
     MoveVertical, MonitorDown, Pencil, Power, Save, Scan, Square, X, ZoomIn, Plus
   } from '@lucide/svelte';
   import Pair from '$lib/Pair.svelte';
+  import Guests from '$lib/Guests.svelte';
   import Preview from '$lib/Preview.svelte';
   import Updates from '$lib/Updates.svelte';
   import ZoomRemote from '$lib/ZoomRemote.svelte';
@@ -28,7 +29,7 @@
   let camera = $derived(remote.camera);
   let position = $derived(camera?.position);
   let range = $derived(position?.range ?? { min:100, max:1500, step:1, default:100 });
-  let modal = $state<'keys' | 'menu' | 'updates' | 'install' | 'edit' | 'save' | 'signout'>('menu');
+  let modal = $state<'keys' | 'menu' | 'guests' | 'updates' | 'install' | 'edit' | 'save' | 'signout'>('menu');
   let installed = $state(false);
   let installPrompt: (Event & { prompt(): Promise<void> }) | undefined;
   let installButton = $state<HTMLButtonElement>();
@@ -79,7 +80,8 @@
   });
 
   $effect(() => {
-    if (!remote.active || zoomPage) abortInput();
+    if (!remote.active || zoomPage || !remote.allowed) abortInput();
+    if (!remote.allowed) zoomPage = false;
     if (remote.link === 'unpaired') zoomPage = false;
     if (remote.link === 'unpaired' && modal === 'updates') dialog.close();
   });
@@ -233,7 +235,7 @@
     {:else if remote.link !== 'checking'}
       <nav class="switcher" aria-label="Room controls">
         <button aria-pressed={!zoomPage} onclick={()=>zoomPage=false}><Camera size={17}/>Camera</button>
-        <button aria-pressed={zoomPage} onclick={()=>zoomPage=true}><Video size={18}/>Zoom</button>
+        {#if remote.allowed}<button aria-pressed={zoomPage} onclick={()=>zoomPage=true}><Video size={18}/>Zoom</button>{/if}
       </nav>
       <nav class="flex items-center gap-1" aria-label="Remote options">
         {#if remote.simulation}<span class="sim">Simulator</span>{/if}
@@ -243,20 +245,42 @@
             {#if fullscreen}<Minimize size={19}/>{:else}<Maximize size={19}/>{/if}
           </button>
         {/if}
-        <button class="icon" aria-label="Device settings" onclick={() => show('menu')}><MoreHorizontal size={22}/></button>
+        {#if remote.external}
+          <a class="icon" aria-label="Sign out" href="/cdn-cgi/access/logout" data-sveltekit-reload><LogOut size={20}/></a>
+        {:else}
+          <button class="icon" aria-label="Device settings" onclick={() => show('menu')}><MoreHorizontal size={22}/></button>
+        {/if}
       </nav>
     {/if}
   </div>
 </header>
 
-{#if remote.link === 'unpaired'}
+{#if remote.link === 'ended'}
+  <main class="desk"><h1>Guest session ended</h1>
+    <p class="hint">Check your invitation time or try again if the room was full.</p>
+    <button class="power primary" onclick={()=>location.reload()}>Reconnect</button>
+  </main>
+{:else if remote.link === 'unpaired'}
   <Pair {remote}/>
 {:else if !camera && remote.link !== 'online'}
   <main class="waiting flex items-center justify-center gap-3" role="status"><LoaderCircle class="spin" size={20}/>
     {remote.link === 'offline' ? 'Connection lost. Retrying…' : 'Connecting…'}
   </main>
 {:else}
-  {#if zoomPage}<ZoomRemote simulation={remote.simulation} online={remote.link === 'online'}/>{/if}
+  {#if remote.guest}
+    {@const g = remote.guest}
+    <div class="visit">
+      <div><strong>{g.controlling ? 'You have control' : g.invite.operator ? 'Guest operator' : 'View only'}</strong>
+        <span>Session until {new Date(g.until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</span>
+      </div>
+      {#if g.invite.operator}
+        <button disabled={!g.available && !g.controlling} onclick={()=>remote.session(!g.controlling)}>
+          {g.controlling ? 'Give up control' : g.locked ? 'Owner locked controls' : g.available ? 'Take control' : 'Controls in use'}
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if zoomPage && remote.allowed}<ZoomRemote {remote} simulation={remote.simulation} online={remote.link === 'online'}/>{/if}
   <main class="desk" hidden={zoomPage}>
     <div class="device flex items-center justify-between gap-3">
       <div>
@@ -265,11 +289,13 @@
         </div>
         <h1>{camera?.name || 'Rally Camera'}</h1>
       </div>
+      {#if remote.allowed && (!remote.active || !remote.external || remote.guest?.invite.standby)}
       <button class="power" class:primary={!remote.active} onclick={power} disabled={!remote.ready || !!remote.busy || !!camera?.moving}>
         {#if ['Activate','Release'].includes(remote.busy)}<LoaderCircle size={17} class="spin" />
         {:else}<Power size={17}/>{/if}
         {remote.busy === 'Activate' ? 'Waking…' : remote.busy === 'Release' ? 'Releasing…' : remote.active ? 'Standby' : 'Activate'}
       </button>
+      {/if}
     </div>
     {#if camera?.error || remote.link !== 'online'}
       <p class="alert flex items-center gap-2"><CircleAlert size={17}/>{remote.link !== 'online' ? 'Reconnecting to the controller…' : camera?.error}</p>
@@ -279,7 +305,7 @@
       <section class="panel pan" aria-label="Movement controls">
         <div class="heading">
           <h2><Crosshair/>Pan &amp; tilt</h2>
-          <button class="stop" disabled={!remote.active} onclick={stop}><Square size={11} fill="currentColor"/>Stop</button>
+          <button class="stop" disabled={!remote.active || !remote.allowed} onclick={stop}><Square size={11} fill="currentColor"/>Stop</button>
         </div>
         <div class="dial-area">
           <div class="dial" class:sleep={!remote.active}>
@@ -323,9 +349,9 @@
       <section class="panel presets" aria-label="Hardware presets">
         <div class="heading">
           <h2><Scan/>Presets</h2>
-          <button class="edit" disabled={!remote.ready} aria-pressed={editing} onclick={() => editing = !editing}>
+          {#if !remote.external}<button class="edit" disabled={!remote.ready} aria-pressed={editing} onclick={() => editing = !editing}>
             {#if editing}<Check size={15}/>Done{:else}<Pencil size={14}/>Edit{/if}
-          </button>
+          </button>{/if}
         </div>
         <div class="slots">
           {#each [1,2,3,4,5,6,7,8] as n}
@@ -342,6 +368,7 @@
     </div>
     <div class="hint">
       {#if !remote.ready}Controls are unavailable until the camera reconnects.
+      {:else if !remote.allowed}You can watch while the room camera is active.
       {:else if !remote.active}Activate the camera to move, zoom or recall presets.
       {:else if editing}Choose a preset to rename it or save the current camera position.
       {:else}Tap an arrow to nudge. Hold to move continuously.{/if}
@@ -352,13 +379,13 @@
 {#if remote.notice}<div role="status" class="notice" class:failure={remote.error}>{remote.notice}</div>{/if}
 
 <dialog bind:this={dialog} aria-labelledby="dialog-title" oncancel={e=>{if(saving)e.preventDefault()}}
-  onclose={() => {if (modal === 'updates' || modal === 'install') modal = 'menu';}}>
+  onclose={() => {if (modal === 'updates' || modal === 'install' || modal === 'guests') modal = 'menu';}}>
   <div class="heading">
-    {#if modal === 'updates' || (modal === 'install' && remote.link !== 'unpaired')}
+    {#if modal === 'guests' || modal === 'updates' || (modal === 'install' && remote.link !== 'unpaired')}
       <button class="icon back" aria-label="Back to device settings" bind:this={backButton} onclick={()=>show('menu')}><ArrowLeft size={19}/></button>
     {/if}
     <h2 id="dialog-title" class="grow">
-      {modal === 'keys' ? 'Keyboard shortcuts' : modal === 'menu' ? 'Device settings' : modal === 'updates' ? 'Updates' :
+      {modal === 'guests' ? 'Guest access' : modal === 'keys' ? 'Keyboard shortcuts' : modal === 'menu' ? 'Device settings' : modal === 'updates' ? 'Updates' :
         modal === 'install' ? 'Install Room Controller' : modal === 'edit' ? 'Edit preset '+slot :
         modal === 'save' ? 'Overwrite preset '+slot+'?' : 'Unpair this device?'}
     </h2>
@@ -368,6 +395,8 @@
     {#each shortcuts as shortcut}
       <div class="keyrow"><span>{shortcut[0]}</span><kbd>{shortcut[1]}</kbd></div>
     {/each}
+  {:else if modal === 'guests'}
+    <Guests owner={remote.owner}/>
   {:else if modal === 'updates'}
     <Updates/>
   {:else if modal === 'install'}
@@ -378,11 +407,12 @@
   {:else if modal === 'menu'}
     <p>{camera?.name || 'Camera Controller'}</p>
     <p class="mono">{camera?.id || 'Connecting…'}</p>
-    <p>All paired devices can view live video while the camera is active. Hiding preview affects only this screen. The camera returns to standby after 60 seconds without a control command.</p>
+    <p>Paired devices{remote.configured ? ' and invited guests' : ''} can view live video while the camera is active. Hiding preview affects only this screen. The camera returns to standby after 60 seconds without a control command{remote.configured ? ', unless the guest operator who activated it is still watching' : ''}.</p>
     <p>When Zoom control is enabled, paired devices can see the agenda, start and end meetings, and control the microphone and video.</p>
     {#if !installed}
       <button class="menuitem" bind:this={installButton} onclick={install}><MonitorDown size={18}/>Install app<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
     {/if}
+    {#if remote.configured}<button class="menuitem" onclick={()=>show('guests')}><LogOut size={18}/>Guest access<ChevronRight size={17} class="ml-auto"/></button>{/if}
     <button class="menuitem" bind:this={updateButton} onclick={()=>show('updates')}><Download size={18}/>Updates<ChevronRight size={17} class="ml-auto text-slate-400"/></button>
     {#if !zoomPage}<button class="menuitem" onclick={()=>show('keys')}><Keyboard size={18}/>Keyboard shortcuts</button>{/if}
     <button class="menuitem danger" onclick={()=>show('signout')}><LogOut size={17}/>Unpair this device</button>

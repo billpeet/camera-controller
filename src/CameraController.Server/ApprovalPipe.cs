@@ -43,7 +43,13 @@ sealed class ApprovalPipe(Pairing pairing, ILogger<ApprovalPipe> logger, int? si
                     {
                         var digits = new byte[6];
                         await pipe.ReadExactlyAsync(digits, timeout.Token);
-                        bool approved = pairing.Approve(Encoding.ASCII.GetString(digits));
+                        bool owner = digits[0] == (byte)'!';
+                        if (owner)
+                        {
+                            Array.Copy(digits, 1, digits, 0, 5);
+                            await pipe.ReadExactlyAsync(digits.AsMemory(5), timeout.Token);
+                        }
+                        bool approved = pairing.Approve(Encoding.ASCII.GetString(digits), owner);
                         await pipe.WriteAsync(new byte[] { approved ? (byte)1 : (byte)0 }, timeout.Token);
                         // Disconnect discards unread pipe data. Give the client time
                         // to read the result and close its end, bounded by the timeout.

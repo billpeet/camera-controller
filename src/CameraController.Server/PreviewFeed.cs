@@ -6,6 +6,12 @@ using Windows.Graphics.Imaging;
 
 namespace CameraController.Server;
 
+interface IPreviewPeer : IDisposable
+{
+    bool Connected { get; }
+    void Send(uint duration, byte[] frame);
+}
+
 // One feed per activation. The capture callback never waits for JPEG or network I/O.
 sealed class PreviewFeed(ILogger logger) : IDisposable
 {
@@ -14,16 +20,16 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
     readonly Lock gate = new();
     bool encoding;
     long nextJpeg, nextVideo;
-    readonly HashSet<WebRtcPeer> peers = [];
+    readonly HashSet<IPreviewPeer> peers = [];
     Vp8Preview? vp8;
     int needsKeyFrame;
 
-    public bool Join(WebRtcPeer peer)
+    public bool Join(IPreviewPeer peer)
     {
         lock (gate) return !stopped.IsCancellationRequested && peers.Add(peer);
     }
 
-    public void Leave(WebRtcPeer peer)
+    public void Leave(IPreviewPeer peer)
     {
         lock (gate)
         {
@@ -43,7 +49,7 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
     public void Offer(Func<ValueTask<SoftwareBitmap>> acquire)
     {
         bool jpeg;
-        WebRtcPeer[] receivers;
+        IPreviewPeer[] receivers;
         lock (gate)
         {
             if (encoding || stopped.IsCancellationRequested) return;
@@ -89,7 +95,7 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
         }
     }
 
-    async Task Encode(ValueTask<SoftwareBitmap> pending, bool sendJpeg, WebRtcPeer[] receivers)
+    async Task Encode(ValueTask<SoftwareBitmap> pending, bool sendJpeg, IPreviewPeer[] receivers)
     {
         try
         {
@@ -187,7 +193,7 @@ sealed class PreviewFeed(ILogger logger) : IDisposable
     public void Dispose()
     {
         stopped.Cancel();
-        WebRtcPeer[] closing;
+        IPreviewPeer[] closing;
         lock (gate) closing = peers.ToArray();
         foreach (var peer in closing) peer.Dispose();
     }

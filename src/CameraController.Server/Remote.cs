@@ -107,12 +107,14 @@ static class Remote
             p.Start() is { } request ? Results.Ok(request) : Results.StatusCode(429));
         app.MapPost("/api/pair/poll", async (SignIn body, HttpContext context, Pairing p) =>
         {
-            switch (p.Poll(body.Ticket))
+            var status = p.Poll(body.Ticket);
+            switch (status)
             {
                 case Pairing.Status.Waiting: return Results.StatusCode(202);
                 case Pairing.Status.Expired: return Results.StatusCode(410);
             }
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "Operator")], Scheme);
+            if (status == Pairing.Status.Owner) identity.AddClaim(new(ClaimTypes.Role, "Owner"));
             await context.SignInAsync(Scheme, new ClaimsPrincipal(identity), new AuthenticationProperties
             {
                 IsPersistent = body.Remember,

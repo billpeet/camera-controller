@@ -42,6 +42,11 @@
       }
       if (closed) return;
       clear();
+      if (remote.external) {
+        retrying = true;
+        retry = setTimeout(connect, 6000);
+        return;
+      }
       protocol = 'MJPEG';
       await mjpeg();
     }
@@ -93,7 +98,7 @@
   <canvas bind:this={canvas} aria-label="Live camera image" class:show={live && protocol === 'MJPEG'}></canvas>
   {#if live}
     <div class="badge"><i></i>Live</div>
-    <span class="dimensions">{protocol} · {size}</span>
+    <span class="dimensions">{remote.external ? 'TURN' : protocol} · {size}</span>
   {:else}
     <div class="placeholder" role="status">
       {#if waking || (active && !hidden)}

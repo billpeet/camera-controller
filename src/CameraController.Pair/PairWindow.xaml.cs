@@ -60,7 +60,7 @@ public partial class PairWindow : Window
                 PipeOptions.Asynchronous, TokenImpersonationLevel.Identification, HandleInheritability.None);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await pipe.ConnectAsync(3000, timeout.Token);
-            await pipe.WriteAsync(Encoding.ASCII.GetBytes(code), timeout.Token);
+            await pipe.WriteAsync(Encoding.ASCII.GetBytes(Owner.IsChecked == true ? "!" + code : code), timeout.Token);
             byte[] result = new byte[1];
             await pipe.ReadExactlyAsync(result, timeout.Token);
             if (result[0] != 1)
@@ -70,6 +70,7 @@ public partial class PairWindow : Window
             }
 
             Code.Clear();
+            Owner.IsChecked = false;
             Entry.Visibility = Visibility.Collapsed;
             Success.Visibility = Visibility.Visible;
         }

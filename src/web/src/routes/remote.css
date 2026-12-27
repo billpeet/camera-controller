@@ -209,3 +209,7 @@ dialog strong{color:white;overflow-wrap:anywhere}
   dialog{padding:17px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.visit{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px auto 0;width:min(1080px,94%);background:#172c2c;border:1px solid #2f5751;border-radius:14px;padding:11px 15px;font-size:14px}
+.visit span{display:block;color:var(--muted);font-size:12px}
+.visit button{background:var(--mint);color:#102724;font-weight:650;padding:10px 13px;border-radius:10px}
+.visit button:disabled{background:var(--button);color:var(--muted)}
